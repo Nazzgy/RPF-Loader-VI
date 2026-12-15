@@ -148,3 +148,17 @@ Without the overlay only `picador` passed IS_MODEL_IN_CDIMAGE, IS_MODEL_VALID an
 Removing the pickup class overlay preserved the positive High result. Removing the vehiclecontent overlay as well produced the same result. Thus a change to lights_and_vehicleinfo alone was sufficient to change the three catalog answers for the existing High key. It was insufficient for the new btvipic key. This is a registration experiment, not evidence that the underlying fragment can be spawned as an independent car.
 
 Reversing the order of the two new definitions left both results unchanged. A matching native fragment is a candidate explanation. This comparison alone does not establish a universal requirement. The safe diagnostic mode sets BTVI_TRIAL to `probe` for the process. It queries the four keys without enabling the Kerosene spawn job.
+
+### LOD and assembly controls
+
+The independent LOD test added a dedicated name array for the candidate body, Mid and High to the external pickup registry. All twelve modified chunks were served. None of those names had a matching entry in the original pickup archive. The candidate remained unknown, so a separate LOD record was insufficient.
+
+In the original High trial, the class had three resolvable stock LOD references but the merged resource had no matching preset, configuration or variation. The stock Picador has one preset, 21 configurations and 15 variations. Every configuration reaches the donor chassis through the same part reference. Test this relationship by following the configuration's parts to the part record and its element keys, then comparing the element's model key.
+
+A separate experiment supplied the High definition with a new preset, 21 configurations and 15 variations. It preserved the ordered part lists and shared the original chassis. Both the donor and the High key transitioned from HAS_MODEL_LOADED false to true after a model request. This only tests loading. Entity creation and the requested model identity must be verified separately.
+
+The filled control also terminated during creation without an entity handle. Restoring those rows alone did not resolve the failure. Do not retry fragment creation based on a positive HAS_MODEL_LOADED result. The Kerosene test accepts only the new vehicle key or the exact original Picador key in explicit donor-control mode. A donor spawn is always recorded separately from candidate success.
+
+The same Kerosene spawn job with the original Picador and no file overlay returned success and a nonzero handle. GET_ENTITY_MODEL returned `0BF60E4074345147`, which matches the donor and differs from `057143E075F87F7A`. Keep that distinction in the log.
+
+All 24 stock pickup archetypes had the order High, Mid, Base and matched their own key in the third slot. The High control matched its own key in the first slot. Its references all existed, but did not make up a correctly named independent set. Conversely, the separate candidate set had the right order but lacked native entries. Neither case establishes a cause for the crash.

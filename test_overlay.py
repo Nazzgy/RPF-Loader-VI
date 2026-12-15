@@ -8,6 +8,39 @@ import tempfile
 
 @unittest.skipUnless(os.getenv("BTVI_TEST_GAME") and os.getenv("BTVI_TOOLS"), "Set game and tools")
 class OverlayTest(unittest.TestCase):
+    def test_fragment_recipe_graph(self):
+        sys.path.insert(0,os.environ["BTVI_TOOLS"])
+        from blender_tools_vi import archive,vehicle,metadata
+        from model_overlay import expand,assembly_links
+        lib=archive.library(Path(os.environ["BTVI_TEST_GAME"]))
+        original=vehicle.load(lib,"lights_and_vehicleinfo")
+        for recipes in (False,True):
+            image=expand(original,recipes=recipes,control=True)
+            overlay=metadata.PSO(image,len(image))
+            donor=assembly_links(overlay,"picador")
+            candidate=assembly_links(overlay,"picador_hi")
+            self.assertEqual(donor,assembly_links(original,"picador"))
+            self.assertEqual(donor["chassis_links"],21)
+            self.assertEqual(candidate["configs"],21 if recipes else 0)
+            if recipes:
+                self.assertEqual(candidate,donor)
+
+    def test_independent_lods(self):
+        sys.path.insert(0,os.environ["BTVI_TOOLS"])
+        from blender_tools_vi import archive,stock_clone
+        from model_overlay import class_image
+        lib=archive.library(Path(os.environ["BTVI_TEST_GAME"]))
+        loc="levels.rpf/"+archive.CARS+"pickup.rpf"
+        original=stock_clone.Registry(lib.read(loc,"vehicles_cars_pickup","zmt")[0])
+        payload=class_image(original,independent=True)
+        candidate=stock_clone.Registry(payload)
+        self.assertEqual(len(payload),len(original.data))
+        order,count=original.body("picador")
+        for stem in ("picador","btvipic"):
+            self.assertEqual(candidate.body(stem),(order,count+2))
+        with self.assertRaises(ValueError):
+            class_image(original,control=True,independent=True)
+
     def test_fragment_control(self):
         sys.path.insert(0,os.environ["BTVI_TOOLS"])
         from blender_tools_vi import archive,vehicle,profiles,metadata,stock_clone
@@ -30,6 +63,15 @@ class OverlayTest(unittest.TestCase):
         cl=stock_clone.Registry(lib.read(loc,"vehicles_cars_pickup","zmt")[0])
         new=stock_clone.Registry(class_image(cl,control=True))
         self.assertEqual(new.body("picador")[1],cl.body("picador")[1]+4)
+        # A readable fragment is not a self-contained LOD set for a new model.
+        with self.assertRaisesRegex(ValueError,"Unknown body references"):
+            new.body("picador_hi")
+        for stem,index in (("picador",2),("picador_hi",0)):
+            key=archive.name64(stem)
+            row=new.find(stock_clone.ARCHETYPE,key)
+            lod=new.resolve(new.u(row+24,"Q"),24)
+            keys=new.resolve(new.u(lod+16,"Q"),24)
+            self.assertEqual([i for i in range(3) if new.u(keys+8*i,"Q")==key],[index])
         for kind in (stock_clone.VEHICLE,stock_clone.ARCHETYPE):
             for name in ("picador_hi","btvipic"):
                 new.find(kind,archive.name64(name))

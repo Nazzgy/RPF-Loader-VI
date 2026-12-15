@@ -39,9 +39,26 @@ def models(db):
     return result
 
 
-def add_recipes(db, regions):
+def assembly_links(db, name):
+    """Compare the recipe graph, including references to the shared stock chassis."""
+    from blender_tools_vi import archive,profiles
+    donor=archive.name64("picador")
+    key=archive.name64(name)
+    chassis,=[db.val(p+8) for p,_ in db.rows(0x77f2b89e) if db.val(p+32,"Q")==donor]
+    mods={db.val(p+8) for p,_ in db.rows(0x0caef606) if chassis in db.values(p+32)}
+    presets={db.val(p+8) for p,_ in db.rows(0x78814510) if db.val(p+24,"Q")==key}
+    configs=[p for p,_ in db.rows(0x51019114) if db.val(p+20)==profiles.joaat(name)]
+    variations=[p for p,_ in db.rows(0xfc1c7000) if db.val(p+24,"Q")==key]
+    check(all(db.val(p+16) in presets for p in configs),"Missing configuration preset")
+    check(all(db.val(p+12) in presets for p in variations),"Missing variation preset")
+    return dict(presets=len(presets),configs=len(configs),variations=len(variations),
+                chassis_links=sum(not mods.isdisjoint(db.values(p+32)) for p in configs),
+                parts=[tuple(db.values(p+32)) for p in configs])
+
+
+def add_recipes(db, regions, name="btvipic"):
     from blender_tools_vi import archive, profiles
-    source,target = map(profiles.joaat,("picador","btvipic"))
+    source,target = map(profiles.joaat,("picador",name))
     linked=[]
     for kind,block,field in ((0x51019114,41,20),(0xfc1c7000,57,16),(0x78814510,75,12)):
         check(db.regions[block-1][0]==kind,"Unexpected recipe layout")
@@ -51,7 +68,7 @@ def add_recipes(db, regions):
     check(len(linked)==37 and linked[-1][1]==75,"Unexpected recipe count")
     preset=db.val(linked[-1][3]+8)
     def rename(key):
-        return profiles.joaat(f"btvipic/{key:08x}")
+        return profiles.joaat(f"{name}/{key:08x}")
     for kind,block,field,p in linked:
         row=bytearray(db.data[p:p+db.types[kind][0]])
         struct.pack_into("<I",row,8,rename(db.val(p+8)))
@@ -61,7 +78,7 @@ def add_recipes(db, regions):
             struct.pack_into("<I",row,field-4,rename(preset))
         if block!=41:
             check(db.val(p+24,"Q")==archive.name64("picador"),"Unexpected model key")
-            struct.pack_into("<Q",row,24,archive.name64("btvipic"))
+            struct.pack_into("<Q",row,24,archive.name64(name))
         regions[6].extend(struct.pack("<Q",block | len(regions[block])<<20))
         regions[block].extend(row)
     return len(linked)
@@ -95,18 +112,20 @@ def expand(db, recipes=False, adjacent=False, name_only=False, swap_slots=False,
         check(db.val(model+offset)==old["picador"],"Unexpected secondary identity")
         if not name_only:
             struct.pack_into("<I",record,offset,profiles.joaat("btvipic"))
-    added=1+add_recipes(db,regions) if recipes else 1
+    added=1+add_recipes(db,regions) if recipes and not control else 1
     regions[6].extend(struct.pack("<Q",121 | len(regions[121])<<20))
     regions[121].extend(record)
     check(not control_first or control,"Missing fragment control")
     if control:
-        check(not (recipes or name_only or swap_slots),"Use the paired control on its own")
+        check(not (name_only or swap_slots or (recipes and control_first)),"Unsupported control combination")
         extra=bytearray(record)
         for offset in (8,40):
             struct.pack_into("<Q",extra,offset,10 | len(regions[10])<<20)
             regions[10].extend(b"picador_hi\0")
         for offset in (fields[PRIMARY],fields[0x120e5836]):
             struct.pack_into("<I",extra,offset,profiles.joaat("picador_hi"))
+        if recipes:
+            added+=add_recipes(db,regions,"picador_hi")
         regions[6].extend(struct.pack("<Q",121 | len(regions[121])<<20))
         regions[121].extend(extra)
         if control_first:
@@ -166,6 +185,9 @@ def expand(db, recipes=False, adjacent=False, name_only=False, swap_slots=False,
     if control:
         wanted["picador_hi"]=profiles.joaat("picador_hi")
     check(models(clone)==wanted,"Model readback failed")
+    if recipes:
+        target_name="picador_hi" if control else "btvipic"
+        check(assembly_links(clone,target_name)==assembly_links(db,"picador"),"Recipe graph mismatch")
     return bytes(image)
 
 
@@ -232,13 +254,19 @@ def catalog_image(db,control=False):
     return new.data
 
 
-def class_image(db,control=False):
+def class_image(db,control=False,independent=False):
     from blender_tools_vi import archive,stock_clone
     from tools.mount_trial import rebuild
     blocks=parts(db)
     _,count=db.body("picador")
     check(db.root==7 and len(blocks[8])==8*count and db.u(db.blocks[7][1]+48,"Q")==8,"Class root mismatch")
     check(len(blocks[9])==7449 and blocks[9]==b"\1\2\1"*2483,"Unexpected LOD flags")
+    if independent:
+        check(not control,"Independent LODs cannot be combined with the fragment control")
+        image,_=db.with_vehicle("picador","btvipic")
+        result=fit_registry(db,parts(stock_clone.Registry(image)),count+2)
+        check(result.body("picador")==result.body("btvipic"),"LOD order mismatch")
+        return result.data
     for i,kind in ((1,stock_clone.VEHICLE),(4,stock_clone.ARCHETYPE)):
         check(db.blocks[i][0]==kind,"Unexpected class block")
         p=db.find(kind,archive.name64("picador"))
@@ -255,7 +283,15 @@ def class_image(db,control=False):
             blocks[i].extend(row)
         added+=2
     struct.pack_into("<II",blocks[7],40,count+added,count+added)
-    # Share equal three-byte LOD flags. Keep the donor's existing fragment references.
+    new=fit_registry(db,blocks,count+added)
+    for kind in (stock_clone.VEHICLE,stock_clone.ARCHETYPE):
+        new.find(kind,archive.name64("btvipic"))
+    return new.data
+
+
+def fit_registry(db,blocks,expected_count):
+    from tools.mount_trial import rebuild
+    # Share equal three-byte LOD flags without changing body keys.
     growth=sum(((len(blocks[i])+15)&~15)-((n+15)&~15) for i,(_,_,n) in db.blocks.items())
     keep=((len(blocks[9])+15)&~15)-growth
     keep-=keep%3
@@ -267,10 +303,8 @@ def class_image(db,control=False):
             struct.pack_into("<Q",blocks[4],at+40,9)
     del blocks[9][keep:]
     new=rebuild(db,blocks)
-    check(len(new.data)==len(db.data) and new.body("picador")[1]==count+added,"Class size mismatch")
-    for kind in (stock_clone.VEHICLE,stock_clone.ARCHETYPE):
-        new.find(kind,archive.name64("btvipic"))
-    return new.data
+    check(len(new.data)==len(db.data) and new.body("picador")[1]==expected_count,"Class size mismatch")
+    return new
 
 
 def write_parts(lib,out,loc,stem,image):
@@ -293,6 +327,7 @@ def main():
     parser.add_argument("game",type=Path)
     parser.add_argument("output",type=Path)
     parser.add_argument("--full",action="store_true")
+    parser.add_argument("--independent-lods",action="store_true")
     parser.add_argument("--control",action="store_true",help="Include picador_hi as an existing-fragment control")
     parser.add_argument("--control-first",action="store_true",help="Put the fragment control before the candidate")
     parser.add_argument("--recipes",action="store_true")
@@ -300,6 +335,8 @@ def main():
     parser.add_argument("--swap-slots",action="store_true")
     parser.add_argument("--name-only",action="store_true",help="Keep donor auxiliary keys for a diagnostic run")
     args = parser.parse_args()
+    if args.independent_lods and (not args.full or args.control):
+        parser.error("--independent-lods requires --full without --control")
     root = args.game.resolve()
     out = args.output.resolve()
     check(not out.is_relative_to(root) and not out.exists(),"Choose a new private directory outside the game")
@@ -320,7 +357,8 @@ def main():
         for location,stem,make in ((loc,"vehiclecontent",catalog_image),
                                      (pickup,"vehicles_cars_pickup",class_image)):
             original=stock_clone.Registry(lib.read(location,stem,"zmt")[0])
-            write_parts(lib,out,location,stem,make(original,control=args.control))
+            kwargs={"independent":args.independent_lods} if make is class_image else {}
+            write_parts(lib,out,location,stem,make(original,control=args.control,**kwargs))
     print("Prepared",328+int(args.control),"model definitions in",len(image),"bytes")
 
 
