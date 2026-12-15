@@ -72,3 +72,17 @@ extern "C" size_t RpfVIReadMetadata(uint32_t joaat, void* dst, size_t capacity);
 ```
 
 Resolve the exports from the loaded ASI. The development build adds RpfVIReadMetadata for 32-bit JOAAT lookups within plugin metadata. A null destination queries size. Zero means absent. The function copies only when the buffer is large enough and always returns the required byte count for a known key. The sample key is `0x94AB24C8A76D7E6E` for `btvi/probe.txt`. Its payload is 14 bytes including the final LF.
+
+## Story phase test
+
+The local developer probe distinguishes inclusion of a change set from requests for its files. In the measured story startup, each of the three custom definitions was queried three times. Only the default group triggered requests for its stock RPF control. No candidate vehicle catalog was requested.
+
+| Group in the story pack | Definition requests | Stock RPF requests | Catalog requests |
+| --- | ---: | ---: | ---: |
+| GROUP_DEFAULT | 3 | 6 | 0 |
+| INIT_LEVEL_WITH_MAP_UNLOADED_PRE | 3 | 0 | 0 |
+| INIT_LEVEL_WITH_MAP_UNLOADED | 3 | 0 | 0 |
+
+This tests the story pack only. The last two groups are present in the base pack, which has a different load order. Do not infer that the base groups are inactive. The test temporarily relocates three VFX references, so restore the stock layout before normal play. The controls are unchanged nested archives.
+
+Run the inventory suite on a clean baseline. The staged phase test adds three physical RPF files and invalidates the 22-file baseline until cleanup. Keep the loader's menu input script local to one run. Check the runtime log for acceptance before relying on it. The tested launcher accepted a process-relative time but rejected the newer input-relative syntax.

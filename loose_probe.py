@@ -11,6 +11,8 @@ def main():
     parser.add_argument("game",type=Path)
     parser.add_argument("action", choices=["stage","clean"])
     parser.add_argument("--catalog", action="store_true")
+    parser.add_argument("--phases", action="store_true")
+    parser.add_argument("--lookups", action="store_true")
     parser.add_argument("--stock-control", action="store_true")
     args = parser.parse_args()
     root = args.game.resolve(strict=True)
@@ -31,6 +33,11 @@ def main():
     if not any(n.text == "$(root)/"+dst for n in ET.fromstring(updated).iter("loadPath")):
         raise ValueError("Missing test include")
     files = []
+    if args.lookups:
+        if args.catalog or args.stock_control or args.phases:
+            parser.error("Use --lookups alone")
+        from phase_trial import lookup_change
+        change = lookup_change(change)
     if args.catalog:
         from vehicle_catalog import manifest, definition
         # Plain plugin test packs are not engine RPFs. Never list them as RPF_FILE.
@@ -60,6 +67,14 @@ def main():
         files.append((base/"btvi_control.rpf",control))
         change = change.replace(token, b"btvi_control.rpf")
     files.extend([(base/dst,change),(base/"content.xml",updated)])
+    if args.phases:
+        if args.catalog or args.stock_control:
+            parser.error("Use --phases alone")
+        from phase_trial import phase_files
+        from vehicle_catalog import definition, manifest
+        files = [(base/"btvi_pic_info.zmt",definition(lib,"picador","btvipic"))]
+        files.extend(phase_files(lib, loc, base, ET.fromstring(updated), change,
+                                 manifest(lib, "btvi_pic_info")))
     if args.action == "clean":
         for path,data in reversed(files):
             if path.exists():
