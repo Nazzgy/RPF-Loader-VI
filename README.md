@@ -1,5 +1,7 @@
 # RPF Loader VI
 
+[Download the Windows x64 preview](https://github.com/Nazzgy/RPF-Loader-VI/releases/tag/v0.1.0-alpha.1) · [Installation](INSTALL.md) · [Český návod](INSTALL.md#instalace)
+
 An experimental read-only ASI plugin for ViceHook. It scans the adjacent `RpfLoaderVI` directory on its first script callback and exposes entries to cooperating plugins through `RpfVIRead`.
 
 **Current scope**. This is a plugin-local registry. The engine does not receive a new device, streaming resource or vehicle registration. Kerosene can run alongside the plugin. A successful marker read does not add a vehicle to its spawner.
