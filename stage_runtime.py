@@ -12,7 +12,7 @@ VERSION = "v0.6.0"
 PIN = "e3be05ee3bf494edc08623b4a35f9392225013b2"
 
 
-def stage(dest, bodies, build=BASE/"build"):
+def stage(dest, bodies, build=BASE/"build", metadata=None):
     src = build/"vise-src"
     out = build/"vise-out"
     dest = dest.resolve()
@@ -39,7 +39,17 @@ def stage(dest, bodies, build=BASE/"build"):
         name=("btvipic"+suffix).encode()
         if raw[:flags&0x7ffffff0].count(name+b".#ft\0")!=1:
             raise ValueError("Wrong fragment identity")
-        assets["mods/stream/btvipic/"+leaf]=bodies/leaf
+        # VISE v0.6.0 treats an exact addon directory as early registration.
+        assets["mods/stream/btvipic/addon/"+leaf]=bodies/leaf
+    if metadata is not None:
+        from model_overlay import STREAM_DEPS
+        import struct
+        for suffix in STREAM_DEPS:
+            leaf="btvipic_"+suffix+".zmt"
+            raw,flags=unpack((metadata/leaf).read_bytes())
+            if flags&0x7ffffff0!=len(raw) or raw.count(struct.pack("<Q",0x057143E075F87F7A))!=1:
+                raise ValueError("Unexpected companion key or size")
+            assets["mods/stream/btvipic/addon/"+leaf]=metadata/leaf
     for source in assets.values():
         if not source.is_file() or source.is_symlink():
             raise ValueError(f"Missing or linked input: {source}")
@@ -59,5 +69,6 @@ if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bodies",type=Path)
     parser.add_argument("destination",type=Path)
+    parser.add_argument("--metadata",type=Path,help="Use the matching overlay's addon directory")
     args=parser.parse_args()
-    stage(args.destination,args.bodies)
+    stage(args.destination,args.bodies,metadata=args.metadata)

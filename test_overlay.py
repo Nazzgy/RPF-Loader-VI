@@ -1,5 +1,6 @@
 """Private data only. The game archive must remain byte-identical."""
 import os
+import struct
 from pathlib import Path
 import sys
 import unittest
@@ -8,6 +9,24 @@ import tempfile
 
 @unittest.skipUnless(os.getenv("BTVI_TEST_GAME") and os.getenv("BTVI_TOOLS"), "Set game and tools")
 class OverlayTest(unittest.TestCase):
+    def test_loose_metadata(self):
+        sys.path.insert(0,os.environ["BTVI_TOOLS"])
+        from blender_tools_vi import archive, vehicle,metadata,profiles
+        from model_overlay import expand,stream_files,MODEL
+        from loose_stream import unpack
+        lib=archive.library(Path(os.environ["BTVI_TEST_GAME"]))
+        original=vehicle.load(lib,"lights_and_vehicleinfo")
+        raw=expand(original,recipes=True,own_chassis=True,loose=True,name_only=True)
+        db=metadata.PSO(raw,len(raw))
+        files=stream_files(lib)
+        self.assertEqual(len(files),3)
+        pos,fields=list(db.rows(MODEL))[-1]
+        self.assertEqual(db.values(pos+fields[0x42a27f04]),[profiles.joaat(s) for s in files])
+        for value in files.values():
+            data,flags=unpack(value)
+            self.assertEqual(data.count(struct.pack("<Q",archive.name64("btvipic"))),1)
+            self.assertEqual(data.count(struct.pack("<Q",archive.name64("picador"))),0)
+            self.assertEqual(flags&0x7ffffff0,len(data))
     def test_independent_chassis(self):
         sys.path.insert(0,os.environ["BTVI_TOOLS"])
         from blender_tools_vi import archive, vehicle,metadata

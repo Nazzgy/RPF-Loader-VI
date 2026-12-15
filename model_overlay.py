@@ -174,8 +174,29 @@ def add_recipes(db, regions, name="btvipic", keep_label=False, own_chassis=False
     return len(linked)+(2 if own_chassis else 0)
 
 
+STREAM_DEPS=("vehicleinfostr","hullinfo","handlinginfo")
+
+
+def stream_files(lib):
+    from blender_tools_vi import archive,profiles
+    from loose_stream import wrap
+    entries=lib.entries(profiles.ARCHIVE)
+    files={}
+    for suffix in STREAM_DEPS:
+        stem="picador/"+suffix
+        rec=lib.match(entries,stem,"zmt")
+        raw,_=lib.read(profiles.ARCHIVE,stem,"zmt")
+        old=struct.pack("<Q",archive.name64("picador"))
+        check(raw.count(old)==1,"Ambiguous companion identity")
+        copy=raw.replace(old,struct.pack("<Q",archive.name64("btvipic")))
+        filename="btvipic_"+suffix
+        check(not any(e.key==archive.name64(filename) for e in entries),"Companion collision")
+        files[filename]=wrap(copy,rec.resource_flags)
+    return files
+
+
 def expand(db, recipes=False, adjacent=False, name_only=False, swap_slots=False, control=False,
-           control_first=False, own_chassis=False):
+           control_first=False, own_chassis=False, loose=False):
     from blender_tools_vi import profiles,metadata
     old = models(db)
     check(len(old)==327 and "btvipic" not in old,"Unexpected source model list")
@@ -193,6 +214,13 @@ def expand(db, recipes=False, adjacent=False, name_only=False, swap_slots=False,
     image = bytearray(original)
     regions = {i:bytearray(original[p:p+n]) for i,(k,n,p) in enumerate(db.regions,1)}
     record = bytearray(original[model:model+stride])
+    if loose:
+        check(own_chassis and db.regions[53][0]==0x4a,"Unexpected metadata pool")
+        field=fields[0x42a27f04]
+        check(db.values(model+field)==[profiles.joaat("picador/"+s) for s in STREAM_DEPS],
+              "Unexpected companion names")
+        struct.pack_into("<IIQ",record,field,3,3,54 | len(regions[54])<<20)
+        regions[54].extend(struct.pack("<3I",*(profiles.joaat("btvipic_"+s) for s in STREAM_DEPS)))
     for offset in ((8,) if name_only else (8,40)):
         _,p = resolve(db,db.val(model+offset,"Q"),8)
         check(original[p:p+8]==b"picador\0","Wrong donor string")
@@ -438,6 +466,7 @@ def main():
     parser.add_argument("--control-first",action="store_true",help="Put the fragment control before the candidate")
     parser.add_argument("--recipes",action="store_true")
     parser.add_argument("--own-chassis",action="store_true")
+    parser.add_argument("--loose-metadata",action="store_true")
     parser.add_argument("--adjacent",action="store_true")
     parser.add_argument("--swap-slots",action="store_true")
     parser.add_argument("--name-only",action="store_true",help="Keep donor auxiliary keys for a diagnostic run")
@@ -455,7 +484,7 @@ def main():
     row = lib.match(lib.entries(loc),"lights_and_vehicleinfo","zmt")
     check(row.virtual==row.size and len(row.chunks)==1 and not row.cipher,"Unexpected resource layout")
     image = expand(vehicle.load(lib,"lights_and_vehicleinfo"),args.recipes,args.adjacent,args.name_only,
-                   args.swap_slots,args.control,args.control_first,args.own_chassis)
+                   args.swap_slots,args.control,args.control_first,args.own_chassis,args.loose_metadata)
     check(len(image)==row.size,"Resource length changed")
     validate_handling(metadata.PSO(image,len(image)),handling_names(lib))
     if args.own_chassis:
@@ -466,6 +495,12 @@ def main():
         check(donor<=candidate and len(additions)==39,"Missing or duplicate identifiers")
         check(not additions & item_names(vehicle.load(lib,"common_vehicle")),"Shared identifier collision")
     out.mkdir(parents=True)
+    if args.loose_metadata:
+        stream=out/"addon"
+        stream.mkdir()
+        for stem,data in stream_files(lib).items():
+            with (stream/(stem+".zmt")).open("xb") as file:
+                file.write(data)
     write_parts(lib,out,loc,"lights_and_vehicleinfo",image)
     if args.full:
         pickup="levels.rpf/"+archive.CARS+"pickup.rpf"

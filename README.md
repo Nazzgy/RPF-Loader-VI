@@ -4,7 +4,7 @@
 
 An experimental read-only ASI plugin for ViceHook. It scans the adjacent `RpfLoaderVI` directory on its first script callback and exposes entries to cooperating plugins through `RpfVIRead`.
 
-**Current scope**. This is a plugin-local registry. The engine does not receive a new device, streaming resource or vehicle registration. Kerosene can run alongside the plugin. A successful marker read does not add a vehicle to its spawner.
+**Development milestone.** Kerosene created an additional Picador named `btvipic` and GET_ENTITY_MODEL returned its distinct key `057143E075F87F7A`. This was an offline test using the optional VISE runtime and Gimzzy file overlay. The published preview remains a plugin-local reader. Its sample alone cannot spawn a car.
 
 ## What works today
 
@@ -13,7 +13,8 @@ An experimental read-only ASI plugin for ViceHook. It scans the adjacent `RpfLoa
 | Load beside Kerosene in a local story-mode session | Both ASI modules loaded |
 | Read the synthetic pack during a game script callback | One entry loaded, `sample_read=1` |
 | Read the same payload with [Blender Tools VI](https://github.com/Nazzgy/Blender-Tools-VI) | Key and payload matched |
-| Mount a new archive in the engine or spawn an additional vehicle | Unverified |
+| Spawn an additional stock vehicle via Kerosene | Confirmed in development with early VISE VFS registration |
+| Mount a synthetic plugin RPF directly in the engine | Unsupported |
 
 This independent experiment targets future GTA VI PC modding. Compatibility with the upcoming PC release is unknown. The repository includes a synthetic example and no game assets. Use only trusted packages.
 
@@ -67,6 +68,10 @@ The local development integration uses [VISE VFS 0.6.0](https://github.com/letil
 3. Keep the staged files separate from the stock game archives. The VISE runner has its own ViceHook implementation. Do not mix it with another copy of ViceHook. A local Kerosene installation and its data belong in the test runner's plugins directory. The private RpfLoaderVI data directory still belongs beside its ASI.
 
 The runtime stage alone does not supply the model definitions. Test the metadata overlay separately. A scan count of three only confirms file discovery. Require runtime registration, a positive game catalog check, a returned entity and its exact model key before reporting success.
+
+**Keep the immediate parent directory named `addon`.** The path is `mods/stream/btvipic/addon/btvipic.zft`, with Mid and High beside it. In [the pinned VISE implementation](https://github.com/letilav0/VISE/blob/v0.6.0/plugins/vise-vfs/src/stream_index.hpp#L290-L304) this schedules registration at archive mount. The local trial without that subdirectory registered three files only after the script bridge started. The catalog query then returned unknown.
+
+The [verified trial](docs/Picador-trial.md) records the metadata options, runner layout, checks and limits. It uses no replacement of the original vehicle.
 
 For local research, `stage_pickup.py` takes a Blender Tools VI checkout with `Registry.with_vehicle`, a game root and a new private output directory. Its four test packs contain game data. Keep them private. They exercise plugin-local reads of bodies, the class registry, companion metadata, a candidate merged file list and per-LOD texture keys. The optional `BTVI_TRIAL=1` diagnostic compares the donor and candidate against the engine catalog twice on the script fiber. A value of -1 indicates an unavailable query. No automatic spawning is included in this plugin.
 

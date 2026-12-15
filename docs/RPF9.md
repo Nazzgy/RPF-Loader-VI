@@ -105,7 +105,11 @@ The [VISE VFS guide](https://github.com/letilav0/VISE/blob/v0.6.0/docs/vfs-moddi
 
 Run `python loose_stream.py TOOLS GAME BODY_PACK NEW_DIRECTORY`. Use the renamed three-entry btvipic.rpf from the current staging tool. The exporter checks both name slots, original resource flags and byte-for-byte reversibility for each LOD. Keep output private. Set BTVI_BODY_PACK along with the other local test variables to exercise all three files.
 
-The experimental 16-byte stored header follows the [RSC8 layout described in OpenRage's RPF8 reader](https://github.com/ragetools/openrage/blob/main/crates/io/or-io/src/container/rpf/layout/rpf8.rs). That implementation is for another game. RSC8 here remains a hypothesis until the receiver confirms registration and the game can stream the fragment. Record separate evidence for the three names, the order relative to vehicle initialization, and the entity key returned by Kerosene. A local round trip alone cannot establish compatibility.
+The experimental 16-byte stored header follows the [RSC8 layout described in OpenRage's RPF8 reader](https://github.com/ragetools/openrage/blob/main/crates/io/or-io/src/container/rpf/layout/rpf8.rs). That implementation is for another game. Local testing below checks this specific sample. A local round trip alone cannot establish compatibility.
+
+The first local VISE test registered three ZFTs after the script bridge started and left the model unknown. With the identical files under `mods/stream/btvipic/addon/`, VISE logged three new type-3 entries before the launcher delivered the model list. The immediate parent name is significant. The native checks IS_MODEL_IN_CDIMAGE, IS_MODEL_VALID and IS_MODEL_A_VEHICLE then all returned true twice for both btvipic and picador.
+
+In the next run, HAS_MODEL_LOADED changed from false to true for both the original and the new key after REQUEST_MODEL. The test did not query the High or Mid names as separate cars. They belong to the candidate's LOD set.
 
 ## 5. Regression procedure
 
