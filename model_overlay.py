@@ -6,7 +6,7 @@ import sys
 
 MODEL = 0xe59aa857
 ROOT = 0xd25ffb01
-PRIMARY = 0xec41bd9c
+HANDLING_ID = 0xec41bd9c
 
 
 def check(ok, message):
@@ -35,8 +35,27 @@ def models(db):
         check(tag==16,"Unexpected model name")
         name = db.data[start:db.data.index(b"\0",start)].decode("ascii").lower()
         check(name not in result,"Duplicate model name")
-        result[name] = db.val(pos+fields[PRIMARY])
+        result[name] = db.val(pos+fields[HANDLING_ID])
     return result
+
+
+def handling_names(lib):
+    from blender_tools_vi import stock_clone
+    data=stock_clone.Registry(lib.read("data.rpf","data/vehiclehandling","zmt")[0])
+    kind=0x90779a14
+    stride=data.strides[kind]
+    check(stride==72,"Unexpected handling layout")
+    return {data.u(pos+8) for t,start,length in data.blocks.values() if t==kind
+            for pos in range(start,start+length,stride)}
+
+
+def validate_handling(db,known):
+    for kind,field in ((MODEL,HANDLING_ID),(0x51019114,0xfb1f80ff),(0xfc1c7000,0xfb1f80ff)):
+        for pos,cols in db.rows(kind):
+            value=db.val(pos+cols[field])
+            if not value and kind==0xfc1c7000:
+                continue
+            check(value in known,f"Unresolved handling reference {value:08x}")
 
 
 def assembly_links(db, name):
@@ -47,16 +66,16 @@ def assembly_links(db, name):
     chassis,=[db.val(p+8) for p,_ in db.rows(0x77f2b89e) if db.val(p+32,"Q")==donor]
     mods={db.val(p+8) for p,_ in db.rows(0x0caef606) if chassis in db.values(p+32)}
     presets={db.val(p+8) for p,_ in db.rows(0x78814510) if db.val(p+24,"Q")==key}
-    configs=[p for p,_ in db.rows(0x51019114) if db.val(p+20)==profiles.joaat(name)]
+    configs=[p for p,_ in db.rows(0x51019114) if db.val(p+16) in presets]
     variations=[p for p,_ in db.rows(0xfc1c7000) if db.val(p+24,"Q")==key]
-    check(all(db.val(p+16) in presets for p in configs),"Missing configuration preset")
+    check(all(db.val(p+20)==profiles.joaat("picador") for p in configs),"Incorrect handling")
     check(all(db.val(p+12) in presets for p in variations),"Missing variation preset")
     return dict(presets=len(presets),configs=len(configs),variations=len(variations),
                 chassis_links=sum(not mods.isdisjoint(db.values(p+32)) for p in configs),
                 parts=[tuple(db.values(p+32)) for p in configs])
 
 
-def add_recipes(db, regions, name="btvipic"):
+def add_recipes(db, regions, name="btvipic", keep_label=False):
     from blender_tools_vi import archive, profiles
     source,target = map(profiles.joaat,("picador",name))
     linked=[]
@@ -72,7 +91,9 @@ def add_recipes(db, regions, name="btvipic"):
     for kind,block,field,p in linked:
         row=bytearray(db.data[p:p+db.types[kind][0]])
         struct.pack_into("<I",row,8,rename(db.val(p+8)))
-        struct.pack_into("<I",row,field,target)
+        # Configurations and variations reference the original handling table.
+        if block==75 and not keep_label:
+            struct.pack_into("<I",row,field,target)
         if block!=75:
             check(db.val(p+field-4)==preset,"Unknown preset reference")
             struct.pack_into("<I",row,field-4,rename(preset))
@@ -91,7 +112,7 @@ def expand(db, recipes=False, adjacent=False, name_only=False, swap_slots=False,
     check(len(old)==327 and "btvipic" not in old,"Unexpected source model list")
     check(profiles.joaat("btvipic") not in old.values(),"Model key collision")
     (model,fields), = [(p,f) for p,f in db.rows(MODEL)
-                       if db.val(p+f[PRIMARY])==profiles.joaat("picador")]
+                       if db.val(p+f[HANDLING_ID])==profiles.joaat("picador")]
     (root,root_fields), = db.rows(ROOT)
     array = root+root_fields[0xb411fa7e]
     count,capacity,ref = struct.unpack_from("<IIQ",db.data,array)
@@ -108,11 +129,11 @@ def expand(db, recipes=False, adjacent=False, name_only=False, swap_slots=False,
         check(original[p:p+8]==b"picador\0","Wrong donor string")
         struct.pack_into("<Q",record,offset,10 | len(regions[10])<<20)
         regions[10].extend(b"btvipic\0")
-    for offset in (fields[PRIMARY],fields[0x120e5836]):
+    for offset in (fields[0x120e5836],):
         check(db.val(model+offset)==old["picador"],"Unexpected secondary identity")
         if not name_only:
             struct.pack_into("<I",record,offset,profiles.joaat("btvipic"))
-    added=1+add_recipes(db,regions) if recipes and not control else 1
+    added=1+add_recipes(db,regions,keep_label=name_only) if recipes and not control else 1
     regions[6].extend(struct.pack("<Q",121 | len(regions[121])<<20))
     regions[121].extend(record)
     check(not control_first or control,"Missing fragment control")
@@ -122,7 +143,7 @@ def expand(db, recipes=False, adjacent=False, name_only=False, swap_slots=False,
         for offset in (8,40):
             struct.pack_into("<Q",extra,offset,10 | len(regions[10])<<20)
             regions[10].extend(b"picador_hi\0")
-        for offset in (fields[PRIMARY],fields[0x120e5836]):
+        for offset in (fields[0x120e5836],):
             struct.pack_into("<I",extra,offset,profiles.joaat("picador_hi"))
         if recipes:
             added+=add_recipes(db,regions,"picador_hi")
@@ -180,10 +201,9 @@ def expand(db, recipes=False, adjacent=False, name_only=False, swap_slots=False,
         if kind==ROOT:
             regions[i][array-root:array-root+8] = struct.pack("<II",count+added,count+added)
         check(image[p:p+n]==regions[i],"Region changed unexpectedly")
-    expected=old["picador"] if name_only else profiles.joaat("btvipic")
-    wanted=dict(old,btvipic=expected)
+    wanted=dict(old,btvipic=old["picador"])
     if control:
-        wanted["picador_hi"]=profiles.joaat("picador_hi")
+        wanted["picador_hi"]=old["picador"]
     check(models(clone)==wanted,"Model readback failed")
     if recipes:
         target_name="picador_hi" if control else "btvipic"
@@ -341,7 +361,7 @@ def main():
     out = args.output.resolve()
     check(not out.is_relative_to(root) and not out.exists(),"Choose a new private directory outside the game")
     sys.path.insert(0,str(args.tools.resolve(strict=True)))
-    from blender_tools_vi import archive,profiles,vehicle,stock_clone
+    from blender_tools_vi import archive,profiles,vehicle,stock_clone,metadata
     lib = archive.library(root)
     loc = profiles.ARCHIVE
     path,base,_ = lib.locate(loc)
@@ -350,6 +370,7 @@ def main():
     image = expand(vehicle.load(lib,"lights_and_vehicleinfo"),args.recipes,args.adjacent,args.name_only,
                    args.swap_slots,args.control,args.control_first)
     check(len(image)==row.size,"Resource length changed")
+    validate_handling(metadata.PSO(image,len(image)),handling_names(lib))
     out.mkdir(parents=True)
     write_parts(lib,out,loc,"lights_and_vehicleinfo",image)
     if args.full:

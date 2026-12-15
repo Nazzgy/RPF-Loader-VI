@@ -57,7 +57,8 @@ def definition(lib, donor, name):
             if key == 0x100:
                 continue
             for pos, _ in db.rows(kind):
-                if typ & 255 == 0x4A:
+                # handlingId and handling reference data/vehiclehandling, not the new model.
+                if typ & 255 == 0x4A and key not in (0xEC41BD9C,0xFB1F80FF):
                     sites.add(pos+offset)
                 if typ & 255 == 0x4F and db.val(pos+offset, "Q") == old:
                     struct.pack_into("<Q", out, pos+offset, new)
@@ -68,11 +69,11 @@ def definition(lib, donor, name):
     clone = metadata.PSO(bytes(out), virtual)
     if item_names(clone) != {mapping.get(key,key) for key in item_names(db)}:
         raise ValueError("Incomplete item rename")
-    if out.count(struct.pack("<Q",new)) != 17 or out.count(struct.pack("<I",profiles.joaat(name))) != 39:
+    if out.count(struct.pack("<Q",new)) != 17 or out.count(struct.pack("<I",profiles.joaat(name))) != 2:
         raise ValueError("Unexpected model identity counts")
     for pos, fields in clone.rows(0x51019114):
-        if clone.val(pos+fields[0xFB1F80FF]) != profiles.joaat(name):
-            raise ValueError("Configuration still references donor")
+        if clone.val(pos+fields[0xFB1F80FF]) != profiles.joaat(donor):
+            raise ValueError("Missing stock handling reference")
     return bytes(out)
 
 

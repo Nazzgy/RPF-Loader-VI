@@ -162,3 +162,9 @@ The filled control also terminated during creation without an entity handle. Res
 The same Kerosene spawn job with the original Picador and no file overlay returned success and a nonzero handle. GET_ENTITY_MODEL returned `0BF60E4074345147`, which matches the donor and differs from `057143E075F87F7A`. Keep that distinction in the log.
 
 All 24 stock pickup archetypes had the order High, Mid, Base and matched their own key in the third slot. The High control matched its own key in the first slot. Its references all existed, but did not make up a correctly named independent set. Conversely, the separate candidate set had the right order but lacked native entries. Neither case establishes a cause for the crash.
+
+### Handling reference correction
+
+The earlier writer treated every 32-bit value equal to the donor name hash as a model identity. That lost a required reference. Case-sensitive JOAAT of `handlingId` gives 0xEC41BD9C and `handling` gives 0xFB1F80FF. The base handling table has 1,097 records and 1,096 unique HandlingName keys. Picador resolves once. The control fragment and the new stem have no matching handling entry.
+
+All 327 stock models and 3,879 configurations have a valid handling link. So do all 4,642 variations with nonzero handling. Preserve these fields on a stock clone. Resolve configuration ownership through its preset at +16, then the model key at +24 in the preset. The previous missing link could affect vehicle creation, but the crash cause remains unverified. Keep fragment spawns disabled.

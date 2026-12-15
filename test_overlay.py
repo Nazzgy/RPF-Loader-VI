@@ -8,6 +8,27 @@ import tempfile
 
 @unittest.skipUnless(os.getenv("BTVI_TEST_GAME") and os.getenv("BTVI_TOOLS"), "Set game and tools")
 class OverlayTest(unittest.TestCase):
+    def test_handler_references(self):
+        sys.path.insert(0,os.environ["BTVI_TOOLS"])
+        from blender_tools_vi import archive,vehicle,metadata,profiles
+        from model_overlay import expand,models,handling_names,validate_handling
+        lib=archive.library(Path(os.environ["BTVI_TEST_GAME"]))
+        original=vehicle.load(lib,"lights_and_vehicleinfo")
+        known=handling_names(lib)
+        validate_handling(original,known)
+        self.assertIn(profiles.joaat("picador"),known)
+        for name in ("picador_hi","btvipic"):
+            self.assertNotIn(profiles.joaat(name),known)
+        for control in (False,True):
+            image=expand(original,recipes=True,control=control)
+            clone=metadata.PSO(image,len(image))
+            validate_handling(clone,known)
+            self.assertEqual(models(clone)["btvipic"],profiles.joaat("picador"))
+            if control:
+                self.assertEqual(models(clone)["picador_hi"],profiles.joaat("picador"))
+        with self.assertRaises(ValueError):
+            validate_handling(original,known-{profiles.joaat("picador")})
+
     def test_fragment_recipe_graph(self):
         sys.path.insert(0,os.environ["BTVI_TOOLS"])
         from blender_tools_vi import archive,vehicle,metadata
@@ -139,7 +160,7 @@ class OverlayTest(unittest.TestCase):
         self.assertEqual(set(entries)-set(before),{"btvipic"})
         self.assertEqual(len(entries),len(before)+1)
         self.assertTrue(all(entries[k]==v for k,v in before.items()))
-        self.assertEqual(entries["btvipic"],profiles.joaat("btvipic"))
+        self.assertEqual(entries["btvipic"],profiles.joaat("picador"))
         with self.assertRaises(ValueError):
             expand(result)
         self.assertEqual(original.data,lib.read(profiles.ARCHIVE,"lights_and_vehicleinfo","zmt")[0])
@@ -147,9 +168,8 @@ class OverlayTest(unittest.TestCase):
         self.assertEqual(len(richer),len(original.data))
         copied=metadata.PSO(richer,len(richer))
         self.assertEqual(models(copied),entries)
-        for kind,offset,expected in ((0x51019114,20,21),(0xfc1c7000,16,15),(0x78814510,12,1)):
-            self.assertEqual(sum(copied.val(p+offset)==profiles.joaat("btvipic")
-                                 for p,_ in copied.rows(kind)),expected)
+        from model_overlay import assembly_links
+        self.assertEqual(assembly_links(copied,"btvipic"),assembly_links(original,"picador"))
         adjacent=expand(original,recipes=True,adjacent=True)
         grouped=metadata.PSO(adjacent,len(adjacent))
         ordered=list(models(grouped))
@@ -160,7 +180,7 @@ class OverlayTest(unittest.TestCase):
         self.assertEqual(models(name_only),dict(before,btvipic=before["picador"]))
         swapped=metadata.PSO(expand(original,recipes=True,adjacent=True,swap_slots=True),len(original.data))
         self.assertEqual(list(models(swapped).items()),list(models(grouped).items()))
-        positions=lambda db:[db.val(p+172) for p,_ in db.rows(0xe59aa857)]
+        positions=lambda db:[db.val(p+176) for p,_ in db.rows(0xe59aa857)]
         slot=positions(original).index(before["picador"])
         self.assertEqual(positions(swapped)[slot],profiles.joaat("btvipic"))
         self.assertEqual(positions(swapped)[-1],before["picador"])

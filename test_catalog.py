@@ -139,8 +139,12 @@ class CatalogTest(unittest.TestCase):
         for _, length, start in clone.regions:
             stale = {clone.val(pos) for pos in range(start,start+length-3,4)} & item_names(source)
             self.assertFalse(stale)
-        for fmt, digest in (("<I", profiles.joaat), ("<Q", archive.name64)):
-            self.assertNotIn(struct.pack(fmt, digest("picador")), candidate)
+        self.assertNotIn(struct.pack("<Q", archive.name64("picador")), candidate)
+        self.assertEqual(candidate.count(struct.pack("<I",profiles.joaat("picador"))),37)
+        self.assertEqual(len(list(vehicle.recipe_rows(clone,"btvipic"))),21)
+        self.assertFalse(list(vehicle.recipe_rows(clone,"picador")))
+        from model_overlay import handling_names,validate_handling
+        validate_handling(clone,handling_names(lib))
         row, = clone.rows(0xE59AA857)
         paths = {profiles.joaat("btvipic/"+n) for n in ("handlinginfo", "vehicleinfostr", "hullinfo")}
         self.assertEqual(set(clone.values(row[0]+row[1][0x42A27F04])), paths)
