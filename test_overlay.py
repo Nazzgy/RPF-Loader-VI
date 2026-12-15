@@ -8,6 +8,33 @@ import tempfile
 
 @unittest.skipUnless(os.getenv("BTVI_TEST_GAME") and os.getenv("BTVI_TOOLS"), "Set game and tools")
 class OverlayTest(unittest.TestCase):
+    def test_fragment_control(self):
+        sys.path.insert(0,os.environ["BTVI_TOOLS"])
+        from blender_tools_vi import archive,vehicle,profiles,metadata,stock_clone
+        from model_overlay import expand,models,catalog_image,class_image
+        from vehicle_catalog import catalog_names
+        lib=archive.library(Path(os.environ["BTVI_TEST_GAME"]))
+        original=vehicle.load(lib,"lights_and_vehicleinfo")
+        blob=expand(original,control=True)
+        names=models(metadata.PSO(blob,len(blob)))
+        self.assertEqual(set(names)-set(models(original)),{"btvipic","picador_hi"})
+        swapped = expand(original,control=True,control_first=True)
+        other = models(metadata.PSO(swapped,len(swapped)))
+        self.assertEqual(names,other)
+        self.assertEqual(list(names)[-2:],["btvipic","picador_hi"])
+        self.assertEqual(list(other)[-2:],["picador_hi","btvipic"])
+        db=stock_clone.Registry(lib.read(profiles.ARCHIVE,"vehiclecontent","zmt")[0])
+        catalog=stock_clone.Registry(catalog_image(db,control=True))
+        self.assertEqual(set(catalog_names(catalog)[0]),set(names))
+        loc="levels.rpf/"+archive.CARS+"pickup.rpf"
+        cl=stock_clone.Registry(lib.read(loc,"vehicles_cars_pickup","zmt")[0])
+        new=stock_clone.Registry(class_image(cl,control=True))
+        self.assertEqual(new.body("picador")[1],cl.body("picador")[1]+4)
+        for kind in (stock_clone.VEHICLE,stock_clone.ARCHETYPE):
+            for name in ("picador_hi","btvipic"):
+                new.find(kind,archive.name64(name))
+            with self.assertRaises(ValueError):
+                new.find(kind,archive.name64("picador_mid"))
     def test_decoded_parts_use_stored_offsets(self):
         sys.path.insert(0,os.environ["BTVI_TOOLS"])
         from blender_tools_vi import archive,profiles

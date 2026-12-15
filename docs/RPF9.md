@@ -136,3 +136,15 @@ The original merged resource has 85,894 root references including 327 model defi
 Adding the model definition alone, supplying the catalog and class registry, adding recipes, and placing the group adjacent to the donor all returned an unknown model for the candidate. A private [Kerosene trial](../tools/kerosene_trial.cpp) uses the Kerosene 1.2 SDK and is excluded from release ZIPs. When explicitly enabled by BTVI_TRIAL=1 it attempts one spawn, then checks the identity of any returned entity. No entry is inserted into the menu's name list.
 
 The name-only control retained Picador's auxiliary keys. A separate slot-order control exchanged the physical donor and candidate records and corrected the two logical references. Both runs still returned donor kind 1, candidate kind -1 and spawn code 2 with no entity. Reordering those records did not resolve registration.
+
+### Existing fragment control
+
+The paired test adds model definitions for `btvipic` and `picador_hi` to an external copy. Both use the same donor. Neither has a dedicated preset in this test. Only the latter has a native fragment of the same name. The untouched `picador_mid` is the negative control. The original pickup remains present.
+
+Without the overlay only `picador` passed IS_MODEL_IN_CDIMAGE, IS_MODEL_VALID and IS_MODEL_A_VEHICLE. With all three resources supplied, `picador_hi` passed all three queries in two independent runs. Both `picador_mid` and `btvipic` remained negative.
+
+**Keep fragment controls read-only.** Kerosene identified the High fragment as a vehicle after the overlay. During a spawn attempt the game exited before returning a handle. This does not establish a cause or a successful spawn. The probe now refuses to spawn the fragment control. A positive lookup alone is insufficient to validate a new vehicle.
+
+Removing the pickup class overlay preserved the positive High result. Removing the vehiclecontent overlay as well produced the same result. Thus a change to lights_and_vehicleinfo alone was sufficient to change the three catalog answers for the existing High key. It was insufficient for the new btvipic key. This is a registration experiment, not evidence that the underlying fragment can be spawned as an independent car.
+
+Reversing the order of the two new definitions left both results unchanged. A matching native fragment is a candidate explanation. This comparison alone does not establish a universal requirement. The safe diagnostic mode sets BTVI_TRIAL to `probe` for the process. It queries the four keys without enabling the Kerosene spawn job.

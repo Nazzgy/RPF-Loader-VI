@@ -8,13 +8,15 @@ static bool done;
 static void check(void*) {
  auto c=api->context;
  auto read=reinterpret_cast<size_t(*)(uint64_t,void*,size_t)>(GetProcAddress(GetModuleHandleW(L"RpfLoaderVI.asi"),"RpfVIRead"));
- auto orig=api->model_key(c,"picador"), copy=api->model_key(c,"btvipic");
- auto size=read?read(copy,nullptr,0):0;
+ wchar_t mode[2]{};
+ const bool control=GetEnvironmentVariableW(L"BTVI_FRAGMENT_CONTROL",mode,2)==1&&mode[0]==L'1';
+ auto orig=api->model_key(c,"picador"), copy=api->model_key(c,control?"picador_hi":"btvipic");
+ auto size=read?read(api->model_key(c,"btvipic"),nullptr,0):0;
  auto hi=read?read(api->model_key(c,"btvipic_hi"),nullptr,0):0;
  auto mid=read?read(api->model_key(c,"btvipic_mid"),nullptr,0):0;
  int donor=api->model_kind(c,orig), candidate=api->model_kind(c,copy);
  char text[400];
- sprintf_s(text,"BTVI donor=%016llX kind=%d copy=%016llX kind=%d bytes=%zu/%zu/%zu",orig,donor,copy,candidate,size,mid,hi);
+ sprintf_s(text,"BTVI donor=%016llX kind=%d copy=%016llX kind=%d bytes=%zu/%zu/%zu mode=%s",orig,donor,copy,candidate,size,mid,hi,control?"fragment-control":"btvipic");
  api->log(c,KEROSENE_LOG_INFO,text);
  auto runtime=GetModuleHandleW(L"ViceHook.dll");
  auto begin=(void(*)(uint64_t))GetProcAddress(runtime,"nativeInit");
@@ -29,6 +31,12 @@ static void check(void*) {
  }
  float a[4]{};
  if(size!=714768||hi!=7152944||mid!=6327904||donor!=1||orig==copy||api->get_player_position(c,a)!=0)return;
+ // A fragment can pass the native vehicle checks while lacking a usable assembly.
+ // Keep that diagnostic read-only even when the game reports vehicle kind 1.
+ if(control || copy!=0x057143E075F87F7AULL || candidate!=KEROSENE_ENTITY_VEHICLE){
+   api->log(c,KEROSENE_LOG_INFO,"BTVI refused spawn: diagnostic fragment or unknown candidate");
+   return;
+ }
  uint64_t handle[2]{};
  auto result=api->spawn_vehicle(c,copy,a[0]-7.0f*sinf(a[3]),a[1]+7.0f*cosf(a[3]),a[2],a[3],handle);
  sprintf_s(text,"BTVI spawn result=%d created=%d",result,int(handle[0]||handle[1]));
@@ -38,7 +46,7 @@ static void check(void*) {
  begin(0x6DEF2C9A2589560Cull);arg(handle[0]);arg(handle[1]);
  auto cells=invoke();
  auto actual=cells?cells[0]:0;
- sprintf_s(text,"BTVI GET_ENTITY_MODEL=%016llX matches=%d",actual,int(actual==copy));
+ sprintf_s(text,"BTVI GET_ENTITY_MODEL=%016llX matches_request=%d is_btvipic=%d",actual,int(actual==copy),int(actual==0x057143E075F87F7AULL));
  api->log(c,KEROSENE_LOG_INFO,text);
 }
 static void tick(void*,double dt){

@@ -67,7 +67,8 @@ def add_recipes(db, regions):
     return len(linked)
 
 
-def expand(db, recipes=False, adjacent=False, name_only=False, swap_slots=False):
+def expand(db, recipes=False, adjacent=False, name_only=False, swap_slots=False, control=False,
+           control_first=False):
     from blender_tools_vi import profiles,metadata
     old = models(db)
     check(len(old)==327 and "btvipic" not in old,"Unexpected source model list")
@@ -97,6 +98,20 @@ def expand(db, recipes=False, adjacent=False, name_only=False, swap_slots=False)
     added=1+add_recipes(db,regions) if recipes else 1
     regions[6].extend(struct.pack("<Q",121 | len(regions[121])<<20))
     regions[121].extend(record)
+    check(not control_first or control,"Missing fragment control")
+    if control:
+        check(not (recipes or name_only or swap_slots),"Use the paired control on its own")
+        extra=bytearray(record)
+        for offset in (8,40):
+            struct.pack_into("<Q",extra,offset,10 | len(regions[10])<<20)
+            regions[10].extend(b"picador_hi\0")
+        for offset in (fields[PRIMARY],fields[0x120e5836]):
+            struct.pack_into("<I",extra,offset,profiles.joaat("picador_hi"))
+        regions[6].extend(struct.pack("<Q",121 | len(regions[121])<<20))
+        regions[121].extend(extra)
+        if control_first:
+            regions[121][-2*stride:]=extra+record
+        added+=1
     if adjacent:
         pointer=121 | (model-db.regions[120][2])<<20
         indices = [i for i in range(count) if struct.unpack_from("<Q",regions[6],8*i)[0]==pointer]
@@ -147,7 +162,10 @@ def expand(db, recipes=False, adjacent=False, name_only=False, swap_slots=False)
             regions[i][array-root:array-root+8] = struct.pack("<II",count+added,count+added)
         check(image[p:p+n]==regions[i],"Region changed unexpectedly")
     expected=old["picador"] if name_only else profiles.joaat("btvipic")
-    check(models(clone)==dict(old,btvipic=expected),"Model readback failed")
+    wanted=dict(old,btvipic=expected)
+    if control:
+        wanted["picador_hi"]=profiles.joaat("picador_hi")
+    check(models(clone)==wanted,"Model readback failed")
     return bytes(image)
 
 
@@ -155,7 +173,7 @@ def parts(db):
     return {i:bytearray(db.data[p:p+n]) for i,(_,p,n) in db.blocks.items()}
 
 
-def catalog_image(db):
+def catalog_image(db,control=False):
     from blender_tools_vi import profiles
     from tools.mount_trial import rebuild
     from tools.vehicle_reference import priority_list
@@ -181,8 +199,10 @@ def catalog_image(db):
                 offsets[key]=len(pool)
                 pool.extend(value)
             struct.pack_into("<Q",data,at,4 | offsets[key]<<20)
-    check(len(pool)<=len(blocks[4])-32,"Insufficient repeated names")
-    blocks[4]=pool.ljust(len(blocks[4])-32,b"\0")
+    additions=["btvipic","picador_hi"] if control else ["btvipic"]
+    target=len(blocks[4])-32*len(additions)
+    check(len(pool)<=target,"Insufficient repeated names")
+    blocks[4]=pool.ljust(target,b"\0")
     strings=bytearray()
     cursor=0
     for owner,field in ((5,48),(5,64),(2,32),(5,112),(5,128)):
@@ -191,26 +211,28 @@ def catalog_image(db):
         rows=blocks[3][cursor:cursor+16*n]
         cursor+=16*n
         if field in (64,32):
-            at=16*bisect_left(before[0],"btvipic")
-            rows[at:at]=b"btvipic".ljust(15,b"\0")+b"\x87"
-            n+=1
+            for name in reversed(additions):
+                at=16*bisect_left(before[0],name)
+                rows[at:at]=name.encode().ljust(15,b"\0")+bytes([128+len(name)])
+                n+=1
         struct.pack_into("<IIQ",blocks[owner],field,n,n,3 | len(strings)<<20)
         strings.extend(rows)
     check(cursor==len(blocks[3]),"Incomplete name pool")
     blocks[3]=strings
     priority=list(priority_list(db.data))
     check(len(priority)==329 and len(blocks[6])==4*len(priority),"Unknown priority list")
-    priority.insert(priority.index(profiles.joaat("picador"))+1,profiles.joaat("btvipic"))
-    blocks[6]=bytearray(struct.pack("<330I",*priority))
-    struct.pack_into("<II",blocks[1],8,330,330)
+    for name in reversed(additions):
+        priority.insert(priority.index(profiles.joaat("picador"))+1,profiles.joaat(name))
+    blocks[6]=bytearray(struct.pack(f"<{len(priority)}I",*priority))
+    struct.pack_into("<II",blocks[1],8,len(priority),len(priority))
     new=rebuild(db,blocks)
     check(len(new.data)==len(db.data) and new.merged_files()==db.merged_files(),"Catalog size or merge changed")
-    check(catalog_names(new)==[sorted(a+["btvipic"],key=str.lower) for a in before],"Name mismatch")
+    check(catalog_names(new)==[sorted(a+additions,key=str.lower) for a in before],"Name mismatch")
     check(list(priority_list(new.data))==priority,"Priority mismatch")
     return new.data
 
 
-def class_image(db):
+def class_image(db,control=False):
     from blender_tools_vi import archive,stock_clone
     from tools.mount_trial import rebuild
     blocks=parts(db)
@@ -224,7 +246,15 @@ def class_image(db):
         struct.pack_into("<Q",row,8,archive.name64("btvipic"))
         blocks[8].extend(struct.pack("<Q",i | len(blocks[i])<<20))
         blocks[i].extend(row)
-    struct.pack_into("<II",blocks[7],40,count+2,count+2)
+    added=2
+    if control:
+        for i,kind in ((1,stock_clone.VEHICLE),(4,stock_clone.ARCHETYPE)):
+            row=blocks[i][-db.strides[kind]:]
+            struct.pack_into("<Q",row,8,archive.name64("picador_hi"))
+            blocks[8].extend(struct.pack("<Q",i | len(blocks[i])<<20))
+            blocks[i].extend(row)
+        added+=2
+    struct.pack_into("<II",blocks[7],40,count+added,count+added)
     # Share equal three-byte LOD flags. Keep the donor's existing fragment references.
     growth=sum(((len(blocks[i])+15)&~15)-((n+15)&~15) for i,(_,_,n) in db.blocks.items())
     keep=((len(blocks[9])+15)&~15)-growth
@@ -237,7 +267,7 @@ def class_image(db):
             struct.pack_into("<Q",blocks[4],at+40,9)
     del blocks[9][keep:]
     new=rebuild(db,blocks)
-    check(len(new.data)==len(db.data) and new.body("picador")[1]==count+2,"Class size mismatch")
+    check(len(new.data)==len(db.data) and new.body("picador")[1]==count+added,"Class size mismatch")
     for kind in (stock_clone.VEHICLE,stock_clone.ARCHETYPE):
         new.find(kind,archive.name64("btvipic"))
     return new.data
@@ -263,6 +293,8 @@ def main():
     parser.add_argument("game",type=Path)
     parser.add_argument("output",type=Path)
     parser.add_argument("--full",action="store_true")
+    parser.add_argument("--control",action="store_true",help="Include picador_hi as an existing-fragment control")
+    parser.add_argument("--control-first",action="store_true",help="Put the fragment control before the candidate")
     parser.add_argument("--recipes",action="store_true")
     parser.add_argument("--adjacent",action="store_true")
     parser.add_argument("--swap-slots",action="store_true")
@@ -278,7 +310,8 @@ def main():
     path,base,_ = lib.locate(loc)
     row = lib.match(lib.entries(loc),"lights_and_vehicleinfo","zmt")
     check(row.virtual==row.size and len(row.chunks)==1 and not row.cipher,"Unexpected resource layout")
-    image = expand(vehicle.load(lib,"lights_and_vehicleinfo"),args.recipes,args.adjacent,args.name_only,args.swap_slots)
+    image = expand(vehicle.load(lib,"lights_and_vehicleinfo"),args.recipes,args.adjacent,args.name_only,
+                   args.swap_slots,args.control,args.control_first)
     check(len(image)==row.size,"Resource length changed")
     out.mkdir(parents=True)
     write_parts(lib,out,loc,"lights_and_vehicleinfo",image)
@@ -287,8 +320,8 @@ def main():
         for location,stem,make in ((loc,"vehiclecontent",catalog_image),
                                      (pickup,"vehicles_cars_pickup",class_image)):
             original=stock_clone.Registry(lib.read(location,stem,"zmt")[0])
-            write_parts(lib,out,location,stem,make(original))
-    print("Prepared 328 model definitions in",len(image),"bytes")
+            write_parts(lib,out,location,stem,make(original,control=args.control))
+    print("Prepared",328+int(args.control),"model definitions in",len(image),"bytes")
 
 
 if __name__=="__main__":
