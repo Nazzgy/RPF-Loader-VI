@@ -8,6 +8,29 @@ import tempfile
 
 @unittest.skipUnless(os.getenv("BTVI_TEST_GAME") and os.getenv("BTVI_TOOLS"), "Set game and tools")
 class OverlayTest(unittest.TestCase):
+    def test_independent_chassis(self):
+        sys.path.insert(0,os.environ["BTVI_TOOLS"])
+        from blender_tools_vi import archive, vehicle,metadata
+        from model_overlay import expand,assembly_links,validate_handling,handling_names
+        lib=archive.library(Path(os.environ["BTVI_TEST_GAME"]))
+        original=vehicle.load(lib,"lights_and_vehicleinfo")
+        raw=expand(original,recipes=True,own_chassis=True)
+        self.assertEqual(len(raw),len(original.data))
+        current=metadata.PSO(raw,len(raw))
+        validate_handling(current,handling_names(lib))
+        stock=assembly_links(original,"picador")
+        self.assertEqual(stock,assembly_links(current,"picador"))
+        clone=assembly_links(current,"btvipic",body="btvipic")
+        self.assertEqual(clone["chassis_links"],21)
+        self.assertEqual(assembly_links(current,"btvipic")["chassis_links"],0)
+        for a,b in zip(stock["parts"],clone["parts"],strict=True):
+            self.assertNotEqual(a[0],b[0])
+            self.assertEqual(a[1:],b[1:])
+        for (p,_),(q,_) in zip(original.rows(0xfc1c7000),current.rows(0xfc1c7000)):
+            self.assertEqual(original.values(p+160),current.values(q+160))
+        with self.assertRaises(ValueError):
+            expand(original,own_chassis=True)
+
     def test_fragment_name_roundtrip(self):
         sys.path.insert(0,os.environ["BTVI_TOOLS"])
         from blender_tools_vi import archive

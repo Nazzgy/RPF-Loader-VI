@@ -58,10 +58,10 @@ def validate_handling(db,known):
             check(value in known,f"Unresolved handling reference {value:08x}")
 
 
-def assembly_links(db, name):
+def assembly_links(db, name, body="picador"):
     """Compare the recipe graph, including references to the shared stock chassis."""
     from blender_tools_vi import archive,profiles
-    donor=archive.name64("picador")
+    donor=archive.name64(body)
     key=archive.name64(name)
     chassis,=[db.val(p+8) for p,_ in db.rows(0x77f2b89e) if db.val(p+32,"Q")==donor]
     mods={db.val(p+8) for p,_ in db.rows(0x0caef606) if chassis in db.values(p+32)}
@@ -75,7 +75,73 @@ def assembly_links(db, name):
                 parts=[tuple(db.values(p+32)) for p in configs])
 
 
-def add_recipes(db, regions, name="btvipic", keep_label=False):
+def clone_chassis(db,regions,name):
+    """Make private copies of the body element, its mod and the referring ID arrays."""
+    from blender_tools_vi import archive, profiles
+    import bisect
+    import re
+    from vehicle_catalog import item_names
+    # These are immutable hash arrays. Use a slot only when a distinct byte-identical
+    # array exists and its owner is the only reference into the entire slot.
+    pool=regions[50]
+    check(db.regions[49][0]==0x4a and len(pool)==1<<20,"Unknown hash pool")
+    refs=[]
+    for i,buf in regions.items():
+        for match in re.finditer(b"\x32\x00",buf):
+            at=match.start()
+            if at+8>len(buf): continue
+            ref=struct.unpack_from("<Q",buf,at)[0]
+            if ref&0xfffff==50 and ref>>56 in (0,128):
+                refs.append((ref>>20)&((1<<36)-1))
+    refs.sort()
+    seen={}
+    spare=[]
+    for p,_ in db.rows(0xfc1c7000):
+        size,cap,ref=struct.unpack_from("<IIQ",db.data,p+160)
+        if size!=400 or cap!=size or ref&0xfffff!=50: continue
+        start=resolve(db,ref,4*size)[1]
+        data=db.data[start:start+4*size]
+        if data not in seen:
+            seen[data]=ref
+            continue
+        off=ref>>20
+        if seen[data]==ref or off%4 or off+4*size>len(pool): continue
+        if bisect.bisect_left(refs,off+4*size)-bisect.bisect_left(refs,off)!=1: continue
+        block=next(i for i in (56,57) if db.regions[i-1][2]<=p<sum(db.regions[i-1][1:]))
+        spare.append((block,p-db.regions[block-1][2]+168,seen[data],off))
+
+    def redirect(row, source, field, old, new):
+        ids=db.values(source+field)
+        check(ids.count(old)==1 and len(ids)<=400 and spare,"Unsupported chassis list")
+        ids[ids.index(old)]=new
+        block,at,reuse,off=spare.pop()
+        struct.pack_into("<Q",regions[block],at,reuse)
+        struct.pack_into(f"<{len(ids)}I",pool,off,*ids)
+        struct.pack_into("<IIQ",row,field,len(ids),len(ids),50 | off<<20)
+
+    def append(block,row):
+        check(len(regions[block])+len(row)<=1<<20,"Region capacity exceeded")
+        regions[6].extend(struct.pack("<Q",block | len(regions[block])<<20))
+        regions[block].extend(row)
+
+    element,=[p for p,_ in db.rows(0x77f2b89e) if db.val(p+32,"Q")==archive.name64("picador")]
+    old_id=db.val(element+8)
+    mod,=[p for p,_ in db.rows(0x0caef606) if old_id in db.values(p+32)]
+    old_mod=db.val(mod+8)
+    new_id,new_mod=[profiles.joaat(f"{name}/{x:08x}") for x in (old_id,old_mod)]
+    check(new_id!=new_mod and not {new_id,new_mod} & (item_names(db)|{0}),"Chassis ID collision")
+    row=bytearray(db.data[element:element+48])
+    struct.pack_into("<I",row,8,new_id)
+    struct.pack_into("<Q",row,32,archive.name64(name))
+    append(44,row)
+    row=bytearray(db.data[mod:mod+72])
+    struct.pack_into("<I",row,8,new_mod)
+    redirect(row,mod,32,old_id,new_id)
+    append(119,row)
+    return lambda row,p,at:redirect(row,p,at,old_mod,new_mod)
+
+
+def add_recipes(db, regions, name="btvipic", keep_label=False, own_chassis=False):
     from blender_tools_vi import archive, profiles
     source,target = map(profiles.joaat,("picador",name))
     linked=[]
@@ -88,6 +154,7 @@ def add_recipes(db, regions, name="btvipic", keep_label=False):
     preset=db.val(linked[-1][3]+8)
     def rename(key):
         return profiles.joaat(f"{name}/{key:08x}")
+    change=clone_chassis(db,regions,name) if own_chassis else None
     for kind,block,field,p in linked:
         row=bytearray(db.data[p:p+db.types[kind][0]])
         struct.pack_into("<I",row,8,rename(db.val(p+8)))
@@ -100,13 +167,15 @@ def add_recipes(db, regions, name="btvipic", keep_label=False):
         if block!=41:
             check(db.val(p+24,"Q")==archive.name64("picador"),"Unexpected model key")
             struct.pack_into("<Q",row,24,archive.name64(name))
+        if change and block in (41,75):
+            change(row,p,32 if block==41 else 40)
         regions[6].extend(struct.pack("<Q",block | len(regions[block])<<20))
         regions[block].extend(row)
-    return len(linked)
+    return len(linked)+(2 if own_chassis else 0)
 
 
 def expand(db, recipes=False, adjacent=False, name_only=False, swap_slots=False, control=False,
-           control_first=False):
+           control_first=False, own_chassis=False):
     from blender_tools_vi import profiles,metadata
     old = models(db)
     check(len(old)==327 and "btvipic" not in old,"Unexpected source model list")
@@ -133,7 +202,8 @@ def expand(db, recipes=False, adjacent=False, name_only=False, swap_slots=False,
         check(db.val(model+offset)==old["picador"],"Unexpected secondary identity")
         if not name_only:
             struct.pack_into("<I",record,offset,profiles.joaat("btvipic"))
-    added=1+add_recipes(db,regions,keep_label=name_only) if recipes and not control else 1
+    check(not own_chassis or (recipes and not control),"Own chassis requires candidate recipes")
+    added=1+add_recipes(db,regions,keep_label=name_only,own_chassis=own_chassis) if recipes and not control else 1
     regions[6].extend(struct.pack("<Q",121 | len(regions[121])<<20))
     regions[121].extend(record)
     check(not control_first or control,"Missing fragment control")
@@ -177,7 +247,7 @@ def expand(db, recipes=False, adjacent=False, name_only=False, swap_slots=False,
         check(hits==2,"Unexpected model slot references")
     # Keep logical block IDs stable. Move small regions into verified zero padding.
     moved = (94,95,85) if recipes else (10,)
-    start,end = db.regions[5][2],table if recipes else db.regions[9][2]+db.regions[9][1]
+    start,end = db.regions[118 if own_chassis else 5][2],table if recipes else db.regions[9][2]+db.regions[9][1]
     check(0<start<end<=table and root>table,"Unsupported region order")
     tail = len(original)-sum((len(regions[i])+15)&~15 for i in moved)
     check(not any(original[tail:]),"No free resource padding")
@@ -196,7 +266,15 @@ def expand(db, recipes=False, adjacent=False, name_only=False, swap_slots=False,
         image[target:target+len(data)] = data
     image[cursor:end] = bytes(end-cursor)
     struct.pack_into("<II",image,array,count+added,count+added)
+    if own_chassis:
+        for i in (50,56):
+            _,n,p=db.regions[i-1]
+            check(p+n<=start and n==len(regions[i]),"Unexpected location of the hash arrays")
+            image[p:p+n]=regions[i]
     clone = metadata.PSO(bytes(image),len(image))
+    if own_chassis:
+        for (src,_),(dst,_) in zip(db.rows(0xfc1c7000),clone.rows(0xfc1c7000)):
+            check(db.values(src+160)==clone.values(dst+160),"Existing variation array changed")
     for i,(kind,n,p) in enumerate(clone.regions,1):
         if kind==ROOT:
             regions[i][array-root:array-root+8] = struct.pack("<II",count+added,count+added)
@@ -207,7 +285,15 @@ def expand(db, recipes=False, adjacent=False, name_only=False, swap_slots=False,
     check(models(clone)==wanted,"Model readback failed")
     if recipes:
         target_name="picador_hi" if control else "btvipic"
-        check(assembly_links(clone,target_name)==assembly_links(db,"picador"),"Recipe graph mismatch")
+        stock=assembly_links(db,"picador")
+        new=assembly_links(clone,target_name,body=target_name if own_chassis else "picador")
+        if own_chassis:
+            check(assembly_links(clone,"picador")==stock,"Donor graph changed")
+            for a,b in zip(stock["parts"],new["parts"],strict=True):
+                check(a[0]!=b[0] and a[1:]==b[1:],"Unexpected parts changed")
+            check(new["chassis_links"]==21,"Missing new chassis")
+        else:
+            check(new==stock,"Recipe graph mismatch")
     return bytes(image)
 
 
@@ -351,6 +437,7 @@ def main():
     parser.add_argument("--control",action="store_true",help="Include picador_hi as an existing-fragment control")
     parser.add_argument("--control-first",action="store_true",help="Put the fragment control before the candidate")
     parser.add_argument("--recipes",action="store_true")
+    parser.add_argument("--own-chassis",action="store_true")
     parser.add_argument("--adjacent",action="store_true")
     parser.add_argument("--swap-slots",action="store_true")
     parser.add_argument("--name-only",action="store_true",help="Keep donor auxiliary keys for a diagnostic run")
@@ -368,9 +455,16 @@ def main():
     row = lib.match(lib.entries(loc),"lights_and_vehicleinfo","zmt")
     check(row.virtual==row.size and len(row.chunks)==1 and not row.cipher,"Unexpected resource layout")
     image = expand(vehicle.load(lib,"lights_and_vehicleinfo"),args.recipes,args.adjacent,args.name_only,
-                   args.swap_slots,args.control,args.control_first)
+                   args.swap_slots,args.control,args.control_first,args.own_chassis)
     check(len(image)==row.size,"Resource length changed")
     validate_handling(metadata.PSO(image,len(image)),handling_names(lib))
+    if args.own_chassis:
+        from vehicle_catalog import item_names
+        candidate=item_names(metadata.PSO(image,len(image)))
+        donor=item_names(vehicle.load(lib,"lights_and_vehicleinfo"))
+        additions=candidate-donor
+        check(donor<=candidate and len(additions)==39,"Missing or duplicate identifiers")
+        check(not additions & item_names(vehicle.load(lib,"common_vehicle")),"Shared identifier collision")
     out.mkdir(parents=True)
     write_parts(lib,out,loc,"lights_and_vehicleinfo",image)
     if args.full:

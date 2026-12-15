@@ -123,6 +123,8 @@ The candidate inserts the new stem into both string arrays and inserts its JOAAT
 
 The older candidate only extended the merged list. Test discovery independently with the metadata reader and the union of stock and supplemental resource keys. Expect 328 names and 330 priority occurrences. The Picador copy has an individual vehicleinfo resource, a merged-list entry and its own lights resource. Verify that both light IDs resolve. Compare the counts of local, shared and unresolved references in all 21 recipes. These checks do not prove the engine reads this plugin registry.
 
+The optional `--own-chassis` trial requires `--recipes`. It creates a separate body element and mod record in the merged resource. The preset and each of the 21 copied configurations now point to that mod. The donor still resolves through its original element. To stay within the decoded byte budget the writer shares byte-identical scalar arrays and checks the contents of every original variation array after rebuilding. This does not register a new streaming file.
+
 ## 7. Launcher file overlay measurements
 
 The local Gimzzy build accepts a process-local `LARP_FILE_PATCH_DIR`. The loader's standalone developer tool [model_overlay.py](../model_overlay.py) builds private data files outside the installation. Keep these out of Git and away from the ASI package scan. No game executable or archive is written.
