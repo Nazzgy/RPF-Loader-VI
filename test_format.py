@@ -6,6 +6,7 @@ import unittest
 
 from compare_headers import describe, inventory
 from sample import MARKER, pack, typed_pack
+from archive_links import Directory, resolved_keys
 
 DOC = (Path(__file__).parent / "docs/RPF9.md").read_text(encoding="utf-8")
 FIELDS = ("bytes", "toc_end", "index_end", "sections", "columns", "trailing", "rows")
@@ -32,6 +33,26 @@ class FormatTests(unittest.TestCase):
         from blender_tools_vi import archive, profiles
         lib = archive.library(Path(os.environ["BTVI_TEST_GAME"]))
         pickup = "levels.rpf/" + archive.CARS + "pickup.rpf"
+        bodies = Directory(lib,pickup)
+        metadata = Directory(lib,profiles.ARCHIVE)
+        for directory in (bodies,metadata):
+            self.assertTrue({1,5,6,9} <= directory.tags.keys())
+        self.assertEqual(len(set(bodies.dictionary)),187)
+        self.assertFalse(set(bodies.dictionary)-resolved_keys(lib))
+        refs = []
+        for suffix,expected in (("",22),("_mid",52),("_hi",52)):
+            key = archive.name64("picador"+suffix)
+            self.assertIsNone(bodies.name_hash(key))
+            keys = bodies.texture_keys(key)
+            self.assertEqual(len(keys),expected)
+            refs.append(set(keys))
+        self.assertEqual(refs[1], refs[2])
+        self.assertEqual(len(refs[0]-refs[1]),1)
+        self.assertEqual(bodies.name_hash(archive.name64("vehicles_cars_pickup")),
+                         profiles.joaat("vehicles_cars_pickup"))
+        for stem in ("vehiclecontent","picador/vehicleinfo","picador/vehicleinfostr",
+                     "picador/hullinfo","picador/handlinginfo"):
+            self.assertEqual(metadata.name_hash(archive.name64(stem)),profiles.joaat(stem))
         for label, loc in [
             ("Stock drawable", "pack/story000/story000.rpf/data/effects/ptfx/drawables.rpf"),
             ("Stock pickup", pickup), ("Stock vehicle metadata", profiles.ARCHIVE)

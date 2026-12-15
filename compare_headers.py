@@ -21,7 +21,10 @@ def describe(raw, size):
                 and width in (1,2,4) and lower <= index <= toc <= size))
 
 
-def inventory(lib):
+def inventory(lib, section_ids=False):
+    if section_ids:
+        from blender_tools_vi import archive
+        reader = archive.reader(lib.root)
     stats = Counter()
     physical = 0
     for path in lib.root.rglob("*.rpf"):
@@ -31,7 +34,16 @@ def inventory(lib):
             while pending:
                 base, size = pending.pop()
                 stream.seek(base)
-                h = describe(stream.read(64),size)
+                raw = stream.read(64)
+                h = describe(raw,size)
+                if section_ids:
+                    if not h["bounds_ok"] or h["descriptor_start"] > 64 << 20:
+                        raise ValueError("Invalid section bounds")
+                    prefix = bytearray(raw+stream.read(h["descriptor_start"]-64))
+                    reader.toc(prefix)
+                    tags = {struct.unpack_from("<H",prefix,64+8*i)[0] for i in range(h["sections"])}
+                    stats["section_6_present"] += 6 in tags
+                    stats["section_4_present"] += 4 in tags
                 stats["total"] += 1
                 stats["bounds_ok"] += h["bounds_ok"]
                 stats["sections"] += h["sections"] > 0
@@ -52,11 +64,12 @@ if __name__ == "__main__":
     parser.add_argument("tools",type=Path)
     parser.add_argument("game",type=Path)
     parser.add_argument("packages",type=Path,nargs="+")
+    parser.add_argument("--sections",action="store_true",help="Decode section IDs without verifying signatures")
     args = parser.parse_args()
     sys.path.insert(0,str(args.tools.resolve(strict=True)))
     from blender_tools_vi import archive
     lib = archive.library(args.game)
-    report = {"inventory":inventory(lib)}
+    report = {"inventory":inventory(lib,args.sections)}
     for loc in ("pack/story000/story000.rpf/data/effects/ptfx/drawables.rpf",
                 "levels.rpf/levels/americas/vehicles/vehicles_cars_pickup.rpf",
                 "packs.rpf/packs/base/data/vehicles/vehicle_metadata.rpf"):

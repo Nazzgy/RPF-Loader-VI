@@ -3,7 +3,8 @@ import argparse
 from pathlib import Path
 import struct
 import sys
-from sample import typed_pack
+from sample import pack, typed_pack
+from archive_links import Directory, resolved_keys
 from vehicle_catalog import definition, manifest
 
 
@@ -40,11 +41,24 @@ def main():
     catalog = {archive.name64("btvi_pic_info"): definition(lib,donor,name),
                archive.name64("vehiclecontent"): manifest(lib,"btvi_pic_info")}
     layout = {}
+    hashes = {}
+    directories = {source:Directory(lib,source) for source in (location,profiles.ARCHIVE)}
     def inherit(source, original, renamed, kind):
         record = lib.match(lib.entries(source), original, kind)
         layout[archive.name64(renamed)] = (archive.TYPES.index(kind), record.resource_flags or 0)
+        if kind == "zmt":
+            if directories[source].name_hash(record.key) != profiles.joaat(original):
+                raise ValueError(f"Unexpected source name key for {original}")
+            hashes[archive.name64(renamed)] = profiles.joaat(renamed)
+    links = {}
+    pool = resolved_keys(lib)
     for suffix in stock_clone.SUFFIXES:
         inherit(location, donor+suffix, name+suffix, "zft")
+        refs = directories[location].texture_keys(archive.name64(donor+suffix))
+        body = bodies[archive.name64(name+suffix)]
+        if not refs or any(k not in pool or struct.pack("<Q",k) not in body for k in refs):
+            raise ValueError(f"Unresolved texture links for {suffix or 'base'}")
+        links[archive.name64(name+suffix+"/texture_refs")] = struct.pack(f"<{len(refs)}Q",*refs)
     inherit(location, registry, registry, "zmt")
     for dep in stock_clone.dependencies(lib, donor, name):
         inherit(profiles.ARCHIVE, dep["source"], dep["planned"], "zmt")
@@ -53,11 +67,15 @@ def main():
     if len(layout) != len(bodies)+len(records)+len(catalog):
         raise ValueError("Duplicate key in staged packs")
     out.mkdir(parents=True)
+    # Private plugin lookups, separate from the engine's section 4 format.
+    with (out/"btvipic_links.rpf").open("xb") as f:
+        f.write(pack(links))
     for filename, entries in (("btvipic.rpf", bodies), ("btvipic_data.rpf", records),
                               ("btvipic_catalog.rpf", catalog)):
         path = out / filename
         with path.open("xb") as f:
-            f.write(typed_pack(entries, {k:layout[k] for k in entries}))
+            f.write(typed_pack(entries, {k:layout[k] for k in entries},
+                               None if entries is bodies else {k:hashes[k] for k in entries}))
         rows = archive.directory(root,path)
         for row in rows:
             if (archive.TYPES.index(row.kind),row.resource_flags or 0) != layout[row.key]:
@@ -65,6 +83,14 @@ def main():
         decoded = {e.key: archive.payload(root, path, 0, e) for e in rows}
         if decoded != entries:
             raise ValueError("Package readback failed")
+        directory = Directory(lib,staged=path)
+        for key in entries:
+            if directory.name_hash(key) != hashes.get(key):
+                raise ValueError("Secondary key readback failed")
+    path = out/"btvipic_links.rpf"
+    if {r.key:archive.payload(root,path,0,r) for r in archive.directory(root,path)} != links:
+        raise ValueError("Texture reference readback failed")
+    print("Texture keys by entry:", [len(value)//8 for value in links.values()])
     print(report)
 
 

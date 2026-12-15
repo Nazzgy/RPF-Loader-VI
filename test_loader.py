@@ -18,6 +18,21 @@ class LoaderTests(unittest.TestCase):
     def test_roundtrip(self):
         self.check(pack({MARKER: b"RPF Loader VI\n", 1: b"second"}), 0)
 
+    def test_metadata_lookup_and_collision(self):
+        data = {MARKER:b"RPF Loader VI\n", 2:bytes(48)}
+        layout = {MARKER:(11,0), 2:(11,48)}
+        with self.assertRaises(ValueError):
+            typed_pack(data,layout,{MARKER:123,2:123})
+        blob = typed_pack(data,layout,{MARKER:123,2:456})
+        with TemporaryDirectory() as folder:
+            path = Path(folder,"metadata.rpf")
+            path.write_bytes(blob)
+            for h,expected in (("7b",0),("1c8",1),("bad",1)):
+                proc = subprocess.run([Path(__file__).parent/"build/check.exe",folder,h],capture_output=True)
+                self.assertEqual(proc.returncode,expected)
+        blob[163]=255
+        self.check(blob,1)
+
     def test_bounds_and_types(self):
         data = pack({MARKER: b"RPF Loader VI\n"})
         self.assertEqual(int.from_bytes(data[4:8],"little"),144)

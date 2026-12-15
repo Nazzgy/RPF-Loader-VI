@@ -10,11 +10,14 @@
 #include <vector>
 #include <mutex>
 #include <stdexcept>
+#include <string>
 
 namespace fs = std::filesystem;
 using Bytes = std::vector<unsigned char>;
 using Index = std::map<uint64_t, Bytes>;
 static Index registry;
+using Names = std::map<uint32_t,uint64_t>;
+static Names metadataNames;
 static std::mutex guard;
 
 static void require(bool ok) {
@@ -28,12 +31,17 @@ template<class T> static T get(const Bytes& data, size_t at) {
     return v;
 }
 
-static Index typed(const Bytes& d, size_t count) {
+static Index typed(const Bytes& d, size_t count, Names& names) {
     size_t files=get<uint32_t>(d,96), resources=get<uint32_t>(d,120);
     require(files+resources==count);
-    size_t base=(136+3*count+7)&~size_t(7);
+    size_t columns=get<uint32_t>(d,32);
+    size_t rows=64+columns*24;
+    size_t base=(rows+columns*count+7)&~size_t(7);
     size_t rbase=count*8+files*24;
-    size_t end=(base+rbase+resources*20+15)&~size_t(15);
+    size_t hashBase=rbase+resources*20;
+    size_t end=(base+hashBase+(columns==4?count*4:0)+15)&~size_t(15);
+    if(columns==4) require(get<uint64_t>(d,136)==0xB7076B6245D35FB5ULL &&
+        get<uint32_t>(d,144)==count && get<uint32_t>(d,148)==hashBase && get<uint16_t>(d,152)==4);
     require(end<=d.size() && get<uint32_t>(d,4)==end && get<uint32_t>(d,8)==end);
     require(get<uint64_t>(d,64)==0x73BCB72DCE74F11FULL && get<uint32_t>(d,72)==count &&
             !get<uint32_t>(d,76) && get<uint16_t>(d,80)==8 &&
@@ -43,12 +51,13 @@ static Index typed(const Bytes& d, size_t count) {
     Index out;
     size_t fi=0,ri=0;
     for(size_t i=0;i<count;++i) {
-        size_t row=136+3*i;
+        size_t row=rows+columns*i;
         require(d[row]==i);
         size_t length, prefix=0;
         if(d[row+1]==255) {
             require(ri<resources && d[row+2]==ri);
             size_t p=base+rbase+20*ri++;
+            require(columns!=4 || d[p+16]==11);
             length=size_t(get<uint32_t>(d,p)&0x7ffffff0)+(get<uint32_t>(d,p+4)&0xfffffff0);
             require((get<uint32_t>(d,p)&0x7ffffff0) && (d[p+16]==3 || d[p+16]==11) &&
                     !d[p+17] && get<uint32_t>(d,p+8)==1+length/16 && get<uint32_t>(d,p+12)==end/16);
@@ -62,19 +71,22 @@ static Index typed(const Bytes& d, size_t count) {
         }
         require(length && end+prefix+length<=d.size());
         auto first=d.begin()+end+prefix;
-        require(out.emplace(get<uint64_t>(d,base+i*8),Bytes(first,first+length)).second);
+        auto key=get<uint64_t>(d,base+i*8);
+        if(columns==4) require(d[row+3]==i && names.emplace(get<uint32_t>(d,base+hashBase+4*i),key).second);
+        require(out.emplace(key,Bytes(first,first+length)).second);
         end=(end+prefix+length+15)&~size_t(15);
     }
     require(end==d.size());
     return out;
 }
 
-static Index parse(const Bytes& data) {
+static Index parse(const Bytes& data, Names& names) {
     require(data.size() >= 112 && !memcmp(data.data(),"9FPR",4));
     size_t count = get<uint32_t>(data,36);
     require(count && count <= 255 && data[44]==1);
     require(!get<uint16_t>(data,26) && !get<uint32_t>(data,28) && !data[46]);
-    if(get<uint32_t>(data,32)==3) return typed(data,count);
+    auto columns=get<uint32_t>(data,32);
+    if(columns==3 || columns==4) return typed(data,count,names);
     require(get<uint32_t>(data,32)==2);
     size_t start = (112+2*count+7)&~size_t(7);
     size_t end = (start+24*count+15)&~size_t(15);
@@ -114,11 +126,14 @@ static void load(const fs::path& dir, std::ostream& log) {
             Bytes data(size);
             std::ifstream input(path,std::ios::binary);
             require(bool(input.read(reinterpret_cast<char*>(data.data()),size)));
-            auto entries=parse(data);
+            Names names;
+            auto entries=parse(data,names);
             std::lock_guard<std::mutex> lock(guard);
             for(auto& row:entries) require(!registry.count(row.first));
+            for(auto& name:names) require(!metadataNames.count(name.first));
             log<<"loaded "<<path.filename()<<" entries="<<entries.size()<<"\n";
             registry.merge(entries);
+            metadataNames.merge(names);
             remaining-=size;
         } catch(const std::exception& e) {
             log<<"rejected "<<path.filename()<<" "<<e.what()<<"\n";
@@ -136,17 +151,42 @@ extern "C" __declspec(dllexport) size_t RpfVIRead(uint64_t key, void* dst, size_
     return value.size();
 }
 
+extern "C" __declspec(dllexport) size_t RpfVIReadMetadata(uint32_t hash,void* dst,size_t capacity) {
+    uint64_t key;
+    {
+        std::lock_guard<std::mutex> lock(guard);
+        auto it=metadataNames.find(hash);
+        if(it==metadataNames.end()) return 0;
+        key=it->second;
+    }
+    return RpfVIRead(key,dst,capacity);
+}
+
 static bool marker() {
     char buf[32]{};
     return RpfVIRead(0x94AB24C8A76D7E6EULL,buf,sizeof buf)==14 &&
            !memcmp(buf,"RPF Loader VI\n",14);
 }
 
+static bool pickupReady() {
+    const uint32_t names[]={0x0b767c99,0xec523180,0x484d7133,0xd4a24177,0x86623016,0x7fedcfd2};
+    for(auto hash:names) if(!RpfVIReadMetadata(hash,nullptr,0)) return false;
+    return RpfVIRead(0xb79f402a7e76753cULL,nullptr,0)==22*8 &&
+           RpfVIRead(0x38a3a8205118ee9eULL,nullptr,0)==52*8 &&
+           RpfVIRead(0xfc3fb8358d79fb32ULL,nullptr,0)==52*8;
+}
+
 #ifdef SELFTEST
 #include <iostream>
 int wmain(int argc, wchar_t** argv) {
-    if(argc!=2) return 2;
+    if(argc!=2 && argc!=3) return 2;
     load(argv[1],std::cout);
+    if(argc==3) {
+        if(std::wstring(argv[2])==L"pickup") return pickupReady()?0:1;
+        char buf[32]{};
+        return RpfVIReadMetadata(std::stoul(argv[2],nullptr,16),buf,sizeof buf)==14 &&
+               !memcmp(buf,"RPF Loader VI\n",14) ? 0 : 1;
+    }
     return marker()?0:1;
 }
 #else
@@ -187,6 +227,7 @@ static void run() {
         load(dir,log);
         log<<"sample_read="<<marker()<<" scope=plugin\n";
         if(GetEnvironmentVariableW(L"BTVI_TRIAL",nullptr,0)) {
+            log<<"pickup_metadata_and_links="<<pickupReady()<<" scope=plugin\n";
             checkEngine(log);
             waitFrame(15000);
             checkEngine(log);
