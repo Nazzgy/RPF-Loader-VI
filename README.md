@@ -43,6 +43,8 @@ Only the plain two-column layout written by sample.py is supported. It uses 1–
 
 ## Consumer API
 
+For local research, `stage_pickup.py` takes a Blender Tools VI checkout with `Registry.with_vehicle`, a game root and a new private output directory. Its two test packs contain game data. Keep them private. They exercise plugin-local model and metadata reads only. The optional `BTVI_TRIAL=1` diagnostic compares the donor and candidate against the engine catalog twice on the script fiber. A value of -1 indicates an unavailable query. No automatic spawning is included in this plugin.
+
 ```cpp
 extern "C" size_t RpfVIRead(uint64_t key, void* dst, size_t capacity);
 ```

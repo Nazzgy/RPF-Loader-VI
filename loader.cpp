@@ -108,6 +108,30 @@ int wmain(int argc, wchar_t** argv) {
 #else
 static HMODULE module;
 static void (*waitFrame)(DWORD);
+// Query on the ViceHook script fiber. The menu's vehicle list is independent.
+static void checkEngine(std::ostream& log) {
+    auto api=GetModuleHandleW(L"ViceHook.dll");
+    auto exists=reinterpret_cast<BOOL (*)(uint64_t)>(GetProcAddress(api,"nativeExists"));
+    auto init=reinterpret_cast<void (*)(uint64_t)>(GetProcAddress(api,"nativeInit"));
+    auto push=reinterpret_cast<void (*)(uint64_t)>(GetProcAddress(api,"nativePush64"));
+    auto call=reinterpret_cast<uint64_t* (*)()>(GetProcAddress(api,"nativeCall"));
+    if(!exists || !init || !push || !call) { log<<"model query unavailable\n"; return; }
+    auto query=[&](uint64_t native,uint64_t key) {
+        if(!exists(native)) return -1;
+        init(native);
+        push(key);
+        auto value=call();
+        return value ? int(uint32_t(*value)!=0) : -1;
+    };
+    for(auto key:{0x0BF60E4074345147ULL,0x057143E075F87F7AULL}) {
+        log<<"engine key="<<std::hex<<key<<std::dec
+           <<" catalog="<<query(0x8E930071290C4928ULL,key)
+           <<" valid="<<query(0xF848F103C6D37271ULL,key)
+           <<" vehicle="<<query(0xD21824F5CAB09D98ULL,key)
+           <<" plugin_bytes="<<RpfVIRead(key,nullptr,0)<<"\n";
+    }
+    log.flush();
+}
 static void run() {
     try {
         wchar_t path[32768];
@@ -118,6 +142,11 @@ static void run() {
         log<<"plugin start pid="<<GetCurrentProcessId()<<"\n";
         load(dir,log);
         log<<"sample_read="<<marker()<<" scope=plugin\n";
+        if(GetEnvironmentVariableW(L"BTVI_TRIAL",nullptr,0)) {
+            checkEngine(log);
+            waitFrame(15000);
+            checkEngine(log);
+        }
     } catch(...) { OutputDebugStringW(L"RpfLoaderVI: package scan failed"); }
     for(;;) waitFrame(1000);
 }
