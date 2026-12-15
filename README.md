@@ -58,6 +58,16 @@ Across 22 physical archives and 4,351 nested headers in the local test, every in
 
 ## Vehicle registration research
 
+### Optional VISE source build
+
+The local development integration uses [VISE VFS 0.6.0](https://github.com/letilav0/VISE/tree/v0.6.0/plugins/vise-vfs) under its MIT license. It is separate from the published preview ZIP and is not required by the Blender addon. VISE runs native code. Review the pinned checkout and keep staging output private. The model files contain game data.
+
+1. Build the ASI with `build.cmd`. Run `build_stream_runtime.ps1` from PowerShell with Git, CMake and Visual Studio installed. The script checks out the pinned VISE source, builds its runtime, VFS and compatibility components and runs the upstream tests. The Windows build needs the ImGui component even without the VISE trainer.
+2. Run `python loose_stream.py TOOLS GAME BODY_PACK NEW_DIRECTORY` for the private three-body package. Run `python stage_runtime.py NEW_DIRECTORY FRESH_STAGE` to prepare a separate runner layout. Both commands refuse existing destinations. The stage includes VISE and ImGui notices, the RPF Loader VI ASI, three ZFTs, settings and a hash manifest.
+3. Keep the staged files separate from the stock game archives. The VISE runner has its own ViceHook implementation. Do not mix it with another copy of ViceHook. A local Kerosene installation and its data belong in the test runner's plugins directory. The private RpfLoaderVI data directory still belongs beside its ASI.
+
+The runtime stage alone does not supply the model definitions. Test the metadata overlay separately. A scan count of three only confirms file discovery. Require runtime registration, a positive game catalog check, a returned entity and its exact model key before reporting success.
+
 For local research, `stage_pickup.py` takes a Blender Tools VI checkout with `Registry.with_vehicle`, a game root and a new private output directory. Its four test packs contain game data. Keep them private. They exercise plugin-local reads of bodies, the class registry, companion metadata, a candidate merged file list and per-LOD texture keys. The optional `BTVI_TRIAL=1` diagnostic compares the donor and candidate against the engine catalog twice on the script fiber. A value of -1 indicates an unavailable query. No automatic spawning is included in this plugin.
 
 **Keep the plain plugin packages inside the plugin directory.** A direct engine test of a synthetic package terminated the game during startup. The engine's RPF_FILE mechanism and this plugin's two-column test reader have different requirements.
