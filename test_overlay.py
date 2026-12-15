@@ -8,6 +8,25 @@ import tempfile
 
 @unittest.skipUnless(os.getenv("BTVI_TEST_GAME") and os.getenv("BTVI_TOOLS"), "Set game and tools")
 class OverlayTest(unittest.TestCase):
+    def test_fragment_name_roundtrip(self):
+        sys.path.insert(0,os.environ["BTVI_TOOLS"])
+        from blender_tools_vi import archive
+        from stage_pickup import rename_fragment
+        lib=archive.library(Path(os.environ["BTVI_TEST_GAME"]))
+        loc="levels.rpf/"+archive.CARS+"pickup.rpf"
+        for suffix in ("","_mid","_hi"):
+            old,new="picador"+suffix,"btvipic"+suffix
+            data,n=lib.read(loc,old,"zft")
+            copy=rename_fragment(data,n,old,new)
+            self.assertEqual(copy[n:],data[n:])
+            self.assertEqual(len(copy),len(data))
+            self.assertEqual(copy[:n].count(new.encode()+b".#ft\0"),1)
+            self.assertEqual(rename_fragment(copy,n,new,old),data)
+            with self.assertRaises(ValueError):
+                rename_fragment(data,n,old,"too_long_for_a_slot")
+            with self.assertRaises(ValueError):
+                rename_fragment(data,128,old,new)
+
     def test_handler_references(self):
         sys.path.insert(0,os.environ["BTVI_TOOLS"])
         from blender_tools_vi import archive,vehicle,metadata,profiles

@@ -236,7 +236,8 @@ static void checkEngine(std::ostream& log) {
         return value ? int(uint32_t(*value)!=0) : -1;
     };
     for(auto key:{0x0BF60E4074345147ULL,0x057143E075F87F7AULL,
-                  0xED31631EC36ADEA3ULL,0x699892DC9A368617ULL}) {
+                  0xED31631EC36ADEA3ULL,0x699892DC9A368617ULL,
+                  0x25B3E133999DA35EULL,0xFBDBCF412C1E487FULL,0x61BF07BCBF7EB65FULL}) {
         log<<"engine key="<<std::hex<<key<<std::dec
            <<" catalog="<<query(0x8E930071290C4928ULL,key)
            <<" valid="<<query(0xF848F103C6D37271ULL,key)

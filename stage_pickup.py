@@ -8,6 +8,26 @@ from archive_links import Directory, resolved_keys
 from vehicle_catalog import candidate_files
 
 
+def rename_fragment(data,virtual,old,new):
+    """Only update the two observed same-width, referenced ZFT string slots."""
+    if not 176 <= virtual <= len(data) or len(old)!=len(new) or not old or not new.isascii():
+        raise ValueError("Unsupported fragment layout or name length")
+    if not all(s.replace("_","").isalnum() and s.isascii() for s in (old,new)):
+        raise ValueError("Invalid fragment name")
+    region=data[:virtual]
+    copy=bytearray(data)
+    for ending,count in ((b"\0",2),(b".#ft\0",1)):
+        value=old.encode()+ending
+        pos=region.find(value)
+        if pos<0 or region.count(value)!=1:
+            raise ValueError("Missing or ambiguous ZFT string")
+        pointer=struct.pack("<Q",0x50000000+pos)
+        if region.count(pointer)!=count or (ending==b"\0" and region[168:176]!=pointer):
+            raise ValueError("Unexpected ZFT name references")
+        copy[pos:pos+len(old)]=new.encode()
+    return bytes(copy)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("tools", type=Path, help="Local Blender Tools VI checkout")
@@ -27,7 +47,7 @@ def main():
     registry = "vehicles_cars_pickup"
     db = stock_clone.Registry(lib.read(location, registry, "zmt")[0])
     image, report = db.with_vehicle(donor, name)
-    bodies = {archive.name64(name+s): lib.read(location, donor+s, "zft")[0]
+    bodies = {archive.name64(name+s): rename_fragment(*lib.read(location, donor+s, "zft"),donor+s,name+s)
               for s in stock_clone.SUFFIXES}
     if set(bodies).intersection(e.key for e in lib.entries(location)):
         raise ValueError("Body already present")

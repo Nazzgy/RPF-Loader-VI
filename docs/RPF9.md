@@ -153,6 +153,14 @@ Reversing the order of the two new definitions left both results unchanged. A ma
 
 The independent LOD test added a dedicated name array for the candidate body, Mid and High to the external pickup registry. All twelve modified chunks were served. None of those names had a matching entry in the original pickup archive. The candidate remained unknown, so a separate LOD record was insufficient.
 
+### Internal fragment names and load order
+
+The Picador bodies contain two referenced strings in the virtual region. The pointer at +168 addresses the stem, which has two pointer references. A second string ends in `.#ft` and has one pointer reference. The private plugin export replaces these two slots at equal width. The test renames all three fragments back to their original stems and requires byte equality. Do not apply this fixed-layout writer to arbitrary donor names.
+
+In the timed control the launcher's merged-definition read preceded the first Picador body read by 9.18 seconds. The first native queries already reported High as a valid vehicle. HAS_MODEL_LOADED still returned false before the explicit request. Both virtual chunks of High were read after the request and its loaded status changed to true. The loader saw no virtual Mid chunk in this interval. This separates initial catalog lookup from payload string handling.
+
+Do not add batch drawables or metadata names as vehicle definitions for comparison. An experimental mixed-kind overlay terminated before the first script callback, so it provided no usable comparison. In the subsequent stable run the Batch key passed catalog and validity checks but failed the vehicle check. The runtime can query these keys without creating definitions for them.
+
 In the original High trial, the class had three resolvable stock LOD references but the merged resource had no matching preset, configuration or variation. The stock Picador has one preset, 21 configurations and 15 variations. Every configuration reaches the donor chassis through the same part reference. Test this relationship by following the configuration's parts to the part record and its element keys, then comparing the element's model key.
 
 A separate experiment supplied the High definition with a new preset, 21 configurations and 15 variations. It preserved the ordered part lists and shared the original chassis. Both the donor and the High key transitioned from HAS_MODEL_LOADED false to true after a model request. This only tests loading. Entity creation and the requested model identity must be verified separately.
