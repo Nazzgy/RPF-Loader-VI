@@ -39,7 +39,22 @@ The sample generator creates a new file exclusively. Use an empty output path. K
 
 ## Supported packages
 
-Only the plain two-column layout written by sample.py is supported. It uses 1–255 unique 64-bit keys, one-byte row indices, uncompressed untyped payloads and 16-byte alignment. The plugin accepts up to 64 MiB total per scan. Use distinct keys across packages. If a collision occurs the later package is rejected as a unit. Directory order is unspecified. Encrypted, compressed and resource-backed stock archives are outside this subset.
+The released preview supports the two-column sample layout. Development builds also accept a three-column plugin layout for ZFT and ZMT payloads with the donor's resource page flags. Both use 1–255 unique 64-bit keys, one-byte row indices, uncompressed payloads and 16-byte alignment. The plugin accepts up to 64 MiB total per scan. Use distinct keys across packages. If a collision occurs the later package is rejected as a unit. Directory order is unspecified. Stock archives require a separate reader.
+
+### Header comparison
+
+See the [RPF9 field reference and regression procedure](docs/RPF9.md) for offsets, resource layouts, scope and measured controls.
+
+Run `python compare_headers.py TOOLS GAME PACKAGE [PACKAGE ...]` with the Blender Tools VI checkout, a local game folder and one or more files. This is a read-only structural check. Passing bounds checks does not establish engine compatibility.
+
+| Archive | Table end | Index end | Sections | Trailing columns |
+| --- | ---: | ---: | ---: | ---: |
+| Stock drawable control | 928 | 896 | 4 | 1 |
+| Original plugin marker | 0 | 144 | 0 | 0 |
+| Corrected plugin marker | 144 | 144 | 0 | 0 |
+| Typed pickup bodies | 240 | 240 | 0 | 0 |
+
+Across 22 physical archives and 4,351 nested headers in the local test, every index ended within the table, every archive had sections and trailing columns, and the selector was 9. The original fixture violated the table bounds. The legacy reader ignored that field. New writes set it and the typed reader enforces it. The exact cause of the earlier engine failure is unresolved.
 
 ## Vehicle registration research
 
