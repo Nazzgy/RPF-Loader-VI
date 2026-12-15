@@ -1,5 +1,8 @@
 build/
 *.rpf
+*.zft
+*.zmt
+*.bin
 *.asi
 *.obj
 *.lib

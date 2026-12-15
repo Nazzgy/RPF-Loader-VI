@@ -99,6 +99,14 @@ The base, Mid and High Picador entries reference 22, 52 and 52 dictionary entrie
 
 The plugin stores three private lists under the renamed stem plus `/texture_refs`, each a sequence of little-endian 64-bit keys. These lists are not native section 4. Its four-column metadata packages use a fourth indexed JOAAT column. Keys are computed from the destination stem. A duplicate hash rejects the entire incoming package. The three body entries have no JOAAT column.
 
+### Loose-resource experiment
+
+The [VISE VFS guide](https://github.com/letilav0/VISE/blob/v0.6.0/docs/vfs-modding-guide.md) describes registering additional loose ZFT files. This is a separate runtime and is not included in the plugin. [loose_stream.py](../loose_stream.py) prepares local files for a compatibility trial without launching a game or installing a runtime.
+
+Run `python loose_stream.py TOOLS GAME BODY_PACK NEW_DIRECTORY`. Use the renamed three-entry btvipic.rpf from the current staging tool. The exporter checks both name slots, original resource flags and byte-for-byte reversibility for each LOD. Keep output private. Set BTVI_BODY_PACK along with the other local test variables to exercise all three files.
+
+The experimental 16-byte stored header follows the [RSC8 layout described in OpenRage's RPF8 reader](https://github.com/ragetools/openrage/blob/main/crates/io/or-io/src/container/rpf/layout/rpf8.rs). That implementation is for another game. RSC8 here remains a hypothesis until the receiver confirms registration and the game can stream the fragment. Record separate evidence for the three names, the order relative to vehicle initialization, and the entity key returned by Kerosene. A local round trip alone cannot establish compatibility.
+
 ## 5. Regression procedure
 
 1. Build with `build.cmd` and run `python -m unittest -v`. Set `BTVI_TOOLS` and `BTVI_TEST_GAME` for local integration checks. Keep fixtures and game data private.
