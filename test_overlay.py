@@ -1,0 +1,89 @@
+"""Private data only. The game archive must remain byte-identical."""
+import os
+from pathlib import Path
+import sys
+import unittest
+import tempfile
+
+
+@unittest.skipUnless(os.getenv("BTVI_TEST_GAME") and os.getenv("BTVI_TOOLS"), "Set game and tools")
+class OverlayTest(unittest.TestCase):
+    def test_decoded_parts_use_stored_offsets(self):
+        sys.path.insert(0,os.environ["BTVI_TOOLS"])
+        from blender_tools_vi import archive,profiles
+        from model_overlay import write_parts
+        lib=archive.library(Path(os.environ["BTVI_TEST_GAME"]))
+        for loc,stem in ((profiles.ARCHIVE,"lights_and_vehicleinfo"),
+                         ("levels.rpf/"+archive.CARS+"pickup.rpf","vehicles_cars_pickup")):
+            path,base,_=lib.locate(loc)
+            entry=lib.match(lib.entries(loc),stem,"zmt")
+            data,_=lib.read(loc,stem,"zmt")
+            with tempfile.TemporaryDirectory() as tmp:
+                out=Path(tmp)
+                write_parts(lib,out,loc,stem,data)
+                chunks=sorted(out.glob("*.bin"),key=lambda p:int(p.stem.split("@")[1],16))
+                self.assertEqual(len(chunks),len(entry.chunks))
+                self.assertEqual(chunks[0].name,f"{path.name}@{base+entry.offset+(16 if entry.virtual else 0):x}.bin")
+                self.assertEqual([p.stat().st_size for p in chunks],[n for _,n,_ in entry.chunks])
+                self.assertEqual(b"".join(p.read_bytes() for p in chunks),data)
+
+    def test_fixed_size_catalog_and_class(self):
+        sys.path.insert(0,os.environ["BTVI_TOOLS"])
+        from blender_tools_vi import archive,profiles,stock_clone
+        from model_overlay import catalog_image, class_image
+        from vehicle_catalog import catalog_names
+        from tools.vehicle_reference import priority_list
+        lib = archive.library(Path(os.environ["BTVI_TEST_GAME"]))
+        for loc,stem,make in [(profiles.ARCHIVE,"vehiclecontent",catalog_image),
+                            ("levels.rpf/"+archive.CARS+"pickup.rpf","vehicles_cars_pickup",class_image)]:
+            data = lib.read(loc,stem,"zmt")[0]
+            old = stock_clone.Registry(data)
+            image = make(old)
+            self.assertEqual(len(data),len(image))
+            new = stock_clone.Registry(image)
+            if stem=="vehiclecontent":
+                for a,b in zip(catalog_names(old),catalog_names(new)):
+                    self.assertEqual([x for x in b if x!="btvipic"],a)
+                self.assertEqual(new.merged_files(),old.merged_files())
+                self.assertEqual(priority_list(image).count(profiles.joaat("btvipic")),1)
+            else:
+                self.assertEqual(new.body("picador")[1],old.body("picador")[1]+2)
+                for kind in (stock_clone.VEHICLE,stock_clone.ARCHETYPE):
+                    source=new.find(kind,archive.name64("picador"))
+                    target=new.find(kind,archive.name64("btvipic"))
+                    self.assertNotEqual(source,target)
+                    self.assertEqual(image[source+16:source+new.strides[kind]],image[target+16:target+new.strides[kind]])
+
+    def test_expanded_model_list(self):
+        sys.path.insert(0,os.environ["BTVI_TOOLS"])
+        from blender_tools_vi import archive, vehicle, profiles, metadata
+        from model_overlay import expand, models
+        lib = archive.library(Path(os.environ["BTVI_TEST_GAME"]))
+        original = vehicle.load(lib,"lights_and_vehicleinfo")
+        before = models(original)
+        self.assertIn("picador", before)
+        self.assertNotIn("btvipic", before)
+        blob = expand(original)
+        self.assertEqual(len(blob),len(original.data))
+        result = metadata.PSO(blob,len(blob))
+        entries = models(result)
+        self.assertEqual(set(entries)-set(before),{"btvipic"})
+        self.assertEqual(len(entries),len(before)+1)
+        self.assertTrue(all(entries[k]==v for k,v in before.items()))
+        self.assertEqual(entries["btvipic"],profiles.joaat("btvipic"))
+        with self.assertRaises(ValueError):
+            expand(result)
+        self.assertEqual(original.data,lib.read(profiles.ARCHIVE,"lights_and_vehicleinfo","zmt")[0])
+        richer = expand(original,recipes=True)
+        self.assertEqual(len(richer),len(original.data))
+        copied=metadata.PSO(richer,len(richer))
+        self.assertEqual(models(copied),entries)
+        for kind,offset,expected in ((0x51019114,20,21),(0xfc1c7000,16,15),(0x78814510,12,1)):
+            self.assertEqual(sum(copied.val(p+offset)==profiles.joaat("btvipic")
+                                 for p,_ in copied.rows(kind)),expected)
+        adjacent=expand(original,recipes=True,adjacent=True)
+        grouped=metadata.PSO(adjacent,len(adjacent))
+        ordered=list(models(grouped))
+        self.assertEqual(ordered.index("btvipic"),ordered.index("picador")+1)
+        self.assertEqual([n for n in ordered if n!="btvipic"],list(before))
+        self.assertEqual(models(grouped),entries)

@@ -114,3 +114,11 @@ The measured vehiclecontent PSIN has two ordered name arrays. The root at +64 li
 The candidate inserts the new stem into both string arrays and inserts its JOAAT after the donor in Priority_1. This placement is an experiment. Keep the two original merged entries first and preserve every stock name and priority occurrence. The five string arrays share one region, so growing a list also moves the following slices.
 
 The older candidate only extended the merged list. Test discovery independently with the metadata reader and the union of stock and supplemental resource keys. Expect 328 names and 330 priority occurrences. The Picador copy has an individual vehicleinfo resource, a merged-list entry and its own lights resource. Verify that both light IDs resolve. Compare the counts of local, shared and unresolved references in all 21 recipes. These checks do not prove the engine reads this plugin registry.
+
+## 7. Launcher file overlay measurements
+
+The local Gimzzy build accepts a process-local `LARP_FILE_PATCH_DIR`. The loader's standalone developer tool [model_overlay.py](../model_overlay.py) builds private data files outside the installation. Keep these out of Git and away from the ASI package scan. No game executable or archive is written.
+
+The launcher indexed a control containing original compressed chunks but refused to serve it because the lengths differed. For the measured single-chunk resource it expected the 26,083,328 decoded bytes, excluding the 16-byte resource prefix. The ordinary vehiclecontent entry expected 30,904 decoded bytes. Stepping from one chunk to the next uses the aligned stored size, even though each replacement must match the decoded size. The pickup registry used 20 chunks. Sixteen produced served messages. The other four were uncompressed and matched the original bytes exactly.
+
+Distinguish a directory scan, a served read, a positive catalog lookup and a successful spawn. Only the first two have been established for the overlay. A successful launch without the overlay is the fallback control. No session should depend on persistent edits to the launcher's settings.
