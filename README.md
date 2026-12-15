@@ -39,7 +39,7 @@ The sample generator creates a new file exclusively. Use an empty output path. K
 
 ## Supported packages
 
-The released preview supports the two-column sample layout. Development builds also accept a three-column plugin layout for ZFT and ZMT payloads with the donor's resource page flags. Both use 1–255 unique 64-bit keys, one-byte row indices, uncompressed payloads and 16-byte alignment. The plugin accepts up to 64 MiB total per scan. Use distinct keys across packages. If a collision occurs the later package is rejected as a unit. Directory order is unspecified. Stock archives require a separate reader.
+The released preview supports the two-column sample layout. Development builds also accept a three-column body layout and a four-column ZMT layout with the donor's resource page flags. Both use 1–255 unique 64-bit keys, one-byte row indices, uncompressed payloads and 16-byte alignment. The plugin accepts up to 64 MiB total per scan. Use distinct keys across packages. If a collision occurs the later package is rejected as a unit. Directory order is unspecified. Stock archives require a separate reader.
 
 ### Header comparison
 
@@ -58,7 +58,7 @@ Across 22 physical archives and 4,351 nested headers in the local test, every in
 
 ## Vehicle registration research
 
-For local research, `stage_pickup.py` takes a Blender Tools VI checkout with `Registry.with_vehicle`, a game root and a new private output directory. Its three test packs contain game data. Keep them private. They exercise plugin-local reads of bodies, the class registry, companion metadata and a candidate merged file list. The optional `BTVI_TRIAL=1` diagnostic compares the donor and candidate against the engine catalog twice on the script fiber. A value of -1 indicates an unavailable query. No automatic spawning is included in this plugin.
+For local research, `stage_pickup.py` takes a Blender Tools VI checkout with `Registry.with_vehicle`, a game root and a new private output directory. Its four test packs contain game data. Keep them private. They exercise plugin-local reads of bodies, the class registry, companion metadata, a candidate merged file list and per-LOD texture keys. The optional `BTVI_TRIAL=1` diagnostic compares the donor and candidate against the engine catalog twice on the script fiber. A value of -1 indicates an unavailable query. No automatic spawning is included in this plugin.
 
 **Keep the plain plugin packages inside the plugin directory.** A direct engine test of a synthetic package terminated the game during startup. The engine's RPF_FILE mechanism and this plugin's two-column test reader have different requirements.
 
@@ -68,6 +68,7 @@ For local research, `stage_pickup.py` takes a Blender Tools VI checkout with `Re
 
 ```cpp
 extern "C" size_t RpfVIRead(uint64_t key, void* dst, size_t capacity);
+extern "C" size_t RpfVIReadMetadata(uint32_t joaat, void* dst, size_t capacity);
 ```
 
-Resolve the export from the loaded ASI. A null destination queries size. Zero means absent. The function copies only when the buffer is large enough and always returns the required byte count for a known key. The sample key is `0x94AB24C8A76D7E6E` for `btvi/probe.txt`. Its payload is 14 bytes including the final LF.
+Resolve the exports from the loaded ASI. The development build adds RpfVIReadMetadata for 32-bit JOAAT lookups within plugin metadata. A null destination queries size. Zero means absent. The function copies only when the buffer is large enough and always returns the required byte count for a known key. The sample key is `0x94AB24C8A76D7E6E` for `btvi/probe.txt`. Its payload is 14 bytes including the final LF.

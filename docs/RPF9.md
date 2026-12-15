@@ -13,13 +13,15 @@ Integers below are unsigned and little-endian. Offsets are relative to the begin
 | 0x00 | 4 | Magic bytes `39 46 50 52` (`9FPR`) |
 | 0x04 | 4 | End of the complete table of contents, exclusive |
 | 0x08 | 4 | End of the indexed area, exclusive |
-| 0x0C–0x19 | 14 | Preserve. Meaning not established here |
+| 0x0C | 4 | Final block size according to the external reference. Excludes any preceding gap |
+| 0x10 | 8 | Archive ID according to the external reference |
+| 0x18 | 2 | Measured marker 0x7A00 on the drawable control |
 | 0x1A | 2 | Section count S |
 | 0x1C | 4 | Section block length B |
 | 0x20 | 2 | Total column count C |
 | 0x22 | 2 | Trailing column count T |
 | 0x24 | 4 | Entry count N |
-| 0x28 | 4 | Unresolved here |
+| 0x28 | 4 | Archive class according to the external reference |
 | 0x2C | 1 | Row index width W in bytes, reader accepts 1, 2 or 4 |
 | 0x2D | 1 | Preserve |
 | 0x2E | 1 | Selector byte. Measured value 9 in all stock headers sampled |
@@ -47,6 +49,9 @@ A 24-byte descriptor begins with a 64-bit field ID, a 32-bit value count, a 32-b
 | Field ID | Interpretation | Observed stride |
 | --- | --- | ---: |
 | `73BCB72DCE74F11F` | 64-bit name key | 8 |
+| `B7076B6245D35FB5` | JOAAT name key on the six metadata controls | 4 |
+| `97C27D974803FFEC` | Array reference into the section 4 dictionary | 8 |
+| `D07A10F04686160D` | Four floating-point values per tested body, semantics unknown | 8 |
 | `33F70DFAF2C50989` | Ordinary file descriptor | 24 |
 | `BA180AFB232D1B4B` | Resource descriptor | 20 |
 | `E0C12D7A5D4884C5` | Chunk information in the measured controls | 8 |
@@ -82,10 +87,22 @@ The census covered 22 physical files and 4,351 direct nested headers. All passed
 
 **Typed runtime trial**. The plugin read all nine vehicle entries. Kerosene reported vehicle kind 1 for Picador and unknown kind -1 for btvipic. The game reported zero for all three candidate catalog checks before and after the spawn attempt. The spawn returned 2 and created no entity. This tests the plugin transport only.
 
-## 4. Regression procedure
+## 4. Sections and asset references
+
+The local `compare_headers.py --sections` census found section 6 in 4,373 of 4,373 headers and section 4 in 1,398. These counts establish section presence only. They are not cryptographic verification.
+
+[Kerosene's format research](https://kerosene.gg/research/formats/rpf9/) describes section 6 as the archive signature. [OpenRage's archive guide](https://github.com/ragetools/openrage/blob/main/docs/guides/GTA_VI_Modding.md) also distinguishes rebuilding a directory from preserving an existing signed table. A new name changes the table. The plugin does not issue signatures. The original crash log does not establish a signature failure.
+
+The measured section IDs are 1, 5, 6 and 9 in the drawable and metadata controls. The pickup archive also has section 4. Its dictionary contains 187 distinct sorted keys. Of these, 167 occur directly in the texture dictionaries. The other 20 resolve through global texture aliases. Section 9 lists kinds 2, 3 and 11 for the pickup archive. The trailer has its own row indices before the values. On the pickup control, 7,474 two-byte indices and 7,474 eight-byte values occupy 74,752 bytes including alignment.
+
+The base, Mid and High Picador entries reference 22, 52 and 52 dictionary entries respectively. Every referenced key also appears in the corresponding decoded body. Mid and High use the same set. One base key is absent from both. Preserve order and separate LOD lists. This check covers the sampled bodies only.
+
+The plugin stores three private lists under the renamed stem plus `/texture_refs`, each a sequence of little-endian 64-bit keys. These lists are not native section 4. Its four-column metadata packages use a fourth indexed JOAAT column. Keys are computed from the destination stem. A duplicate hash rejects the entire incoming package. The three body entries have no JOAAT column.
+
+## 5. Regression procedure
 
 1. Build with `build.cmd` and run `python -m unittest -v`. Set `BTVI_TOOLS` and `BTVI_TEST_GAME` for local integration checks. Keep fixtures and game data private.
 2. Run `python compare_headers.py TOOLS GAME PACKAGE` on an isolated local data set. Record any counts that changed before updating the expected values.
-3. Stage into a new directory with `python stage_pickup.py TOOLS GAME OUTPUT`. Read all nine entries back and check keys, data types, resource flags and payload bytes. Check that the independent reader agrees with the C++ test executable.
+3. Stage into a new directory with `python stage_pickup.py TOOLS GAME OUTPUT`. Read all nine entries and the three texture lists back. Check keys, data types, resource flags and payload bytes. Run `build\check.exe OUTPUT pickup` to verify lookup in the C++ reader.
 4. Keep archive requests, plugin reads, engine catalog checks and spawn results separate. A path request does not prove a successful mount. A plugin read does not prove vehicle registration.
 5. For a runtime vehicle test, require the stock donor to remain valid. Record the candidate's catalog, validity and vehicle checks, then verify the spawned entity has the candidate key. A menu alias for the original vehicle does not pass.
