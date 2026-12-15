@@ -67,7 +67,7 @@ def add_recipes(db, regions):
     return len(linked)
 
 
-def expand(db, recipes=False, adjacent=False):
+def expand(db, recipes=False, adjacent=False, name_only=False, swap_slots=False):
     from blender_tools_vi import profiles,metadata
     old = models(db)
     check(len(old)==327 and "btvipic" not in old,"Unexpected source model list")
@@ -85,14 +85,15 @@ def expand(db, recipes=False, adjacent=False):
     image = bytearray(original)
     regions = {i:bytearray(original[p:p+n]) for i,(k,n,p) in enumerate(db.regions,1)}
     record = bytearray(original[model:model+stride])
-    for offset in (8,40):
+    for offset in ((8,) if name_only else (8,40)):
         _,p = resolve(db,db.val(model+offset,"Q"),8)
         check(original[p:p+8]==b"picador\0","Wrong donor string")
         struct.pack_into("<Q",record,offset,10 | len(regions[10])<<20)
         regions[10].extend(b"btvipic\0")
     for offset in (fields[PRIMARY],fields[0x120e5836]):
         check(db.val(model+offset)==old["picador"],"Unexpected secondary identity")
-        struct.pack_into("<I",record,offset,profiles.joaat("btvipic"))
+        if not name_only:
+            struct.pack_into("<I",record,offset,profiles.joaat("btvipic"))
     added=1+add_recipes(db,regions) if recipes else 1
     regions[6].extend(struct.pack("<Q",121 | len(regions[121])<<20))
     regions[121].extend(record)
@@ -103,6 +104,22 @@ def expand(db, recipes=False, adjacent=False):
         at=(indices[0]+1)*8
         listing=regions[6]
         regions[6]=listing[:at]+listing[count*8:]+listing[at:count*8]
+    if swap_slots:
+        # Put the candidate in the donor's original physical slot, preserving
+        # the logical order of the two records and the donor's original fields.
+        original_offset=model-db.regions[120][2]
+        extra_offset=len(regions[121])-stride
+        regions[121][extra_offset:]=original[model:model+stride]
+        regions[121][original_offset:original_offset+stride]=record
+        refs={121 | original_offset<<20:121 | extra_offset<<20,
+              121 | extra_offset<<20:121 | original_offset<<20}
+        hits=0
+        for at in range(0,len(regions[6]),8):
+            current=struct.unpack_from("<Q",regions[6],at)[0]
+            if current in refs:
+                struct.pack_into("<Q",regions[6],at,refs[current])
+                hits+=1
+        check(hits==2,"Unexpected model slot references")
     # Keep logical block IDs stable. Move small regions into verified zero padding.
     moved = (94,95,85) if recipes else (10,)
     start,end = db.regions[5][2],table if recipes else db.regions[9][2]+db.regions[9][1]
@@ -129,7 +146,8 @@ def expand(db, recipes=False, adjacent=False):
         if kind==ROOT:
             regions[i][array-root:array-root+8] = struct.pack("<II",count+added,count+added)
         check(image[p:p+n]==regions[i],"Region changed unexpectedly")
-    check(models(clone)==dict(old,btvipic=profiles.joaat("btvipic")),"Model readback failed")
+    expected=old["picador"] if name_only else profiles.joaat("btvipic")
+    check(models(clone)==dict(old,btvipic=expected),"Model readback failed")
     return bytes(image)
 
 
@@ -247,6 +265,8 @@ def main():
     parser.add_argument("--full",action="store_true")
     parser.add_argument("--recipes",action="store_true")
     parser.add_argument("--adjacent",action="store_true")
+    parser.add_argument("--swap-slots",action="store_true")
+    parser.add_argument("--name-only",action="store_true",help="Keep donor auxiliary keys for a diagnostic run")
     args = parser.parse_args()
     root = args.game.resolve()
     out = args.output.resolve()
@@ -258,7 +278,7 @@ def main():
     path,base,_ = lib.locate(loc)
     row = lib.match(lib.entries(loc),"lights_and_vehicleinfo","zmt")
     check(row.virtual==row.size and len(row.chunks)==1 and not row.cipher,"Unexpected resource layout")
-    image = expand(vehicle.load(lib,"lights_and_vehicleinfo"),args.recipes,args.adjacent)
+    image = expand(vehicle.load(lib,"lights_and_vehicleinfo"),args.recipes,args.adjacent,args.name_only,args.swap_slots)
     check(len(image)==row.size,"Resource length changed")
     out.mkdir(parents=True)
     write_parts(lib,out,loc,"lights_and_vehicleinfo",image)

@@ -87,3 +87,11 @@ class OverlayTest(unittest.TestCase):
         self.assertEqual(ordered.index("btvipic"),ordered.index("picador")+1)
         self.assertEqual([n for n in ordered if n!="btvipic"],list(before))
         self.assertEqual(models(grouped),entries)
+        name_only=metadata.PSO(expand(original,adjacent=True,name_only=True),len(original.data))
+        self.assertEqual(models(name_only),dict(before,btvipic=before["picador"]))
+        swapped=metadata.PSO(expand(original,recipes=True,adjacent=True,swap_slots=True),len(original.data))
+        self.assertEqual(list(models(swapped).items()),list(models(grouped).items()))
+        positions=lambda db:[db.val(p+172) for p,_ in db.rows(0xe59aa857)]
+        slot=positions(original).index(before["picador"])
+        self.assertEqual(positions(swapped)[slot],profiles.joaat("btvipic"))
+        self.assertEqual(positions(swapped)[-1],before["picador"])

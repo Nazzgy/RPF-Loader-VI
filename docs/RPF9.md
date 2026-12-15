@@ -121,4 +121,18 @@ The local Gimzzy build accepts a process-local `LARP_FILE_PATCH_DIR`. The loader
 
 The launcher indexed a control containing original compressed chunks but refused to serve it because the lengths differed. For the measured single-chunk resource it expected the 26,083,328 decoded bytes, excluding the 16-byte resource prefix. The ordinary vehiclecontent entry expected 30,904 decoded bytes. Stepping from one chunk to the next uses the aligned stored size, even though each replacement must match the decoded size. The pickup registry used 20 chunks. Sixteen produced served messages. The other four were uncompressed and matched the original bytes exactly.
 
-Distinguish a directory scan, a served read, a positive catalog lookup and a successful spawn. Only the first two have been established for the overlay. A successful launch without the overlay is the fallback control. No session should depend on persistent edits to the launcher's settings.
+Distinguish a directory scan, a served read, a field read by the engine, a positive catalog lookup and a successful spawn. A successful launch without the overlay is the fallback control. No session should depend on persistent edits to the launcher's settings.
+
+### Positive control
+
+A one-session bounds control changed the pickup archetype's maximum X in an external working copy from 0.962493 to 0.978118. The game returned 0.978118 through GET_MODEL_DIMENSIONS. This confirms consumption of the class registry. The original archive remained untouched. It does not show that the engine consumes extra root entries in lights_and_vehicleinfo. The standard generator does not include the bounds change.
+
+The next run reported 0.962493 again. Every one of the 327 measured stock vehicle names also matched a ZFT or ZDR key in the mounted vehicle directories. The clone has a matching entry in the ASI registry only. Whether native streaming requires this match before accepting a new vehicle remains open.
+
+### Model trials
+
+The original merged resource has 85,894 root references including 327 model definitions. The experiment keeps the decoded length unchanged and verifies every original region against a rebuilt copy. It can add an independent model definition, then 21 configurations, 15 variations and one preset. The pickup class trial keeps the existing fragment names to reuse stock geometry under a new model key. It shares identical triples of LOD flags in the local copy. No synthetic archive is passed to the native RPF reader.
+
+Adding the model definition alone, supplying the catalog and class registry, adding recipes, and placing the group adjacent to the donor all returned an unknown model for the candidate. A private [Kerosene trial](../tools/kerosene_trial.cpp) uses the Kerosene 1.2 SDK and is excluded from release ZIPs. When explicitly enabled by BTVI_TRIAL=1 it attempts one spawn, then checks the identity of any returned entity. No entry is inserted into the menu's name list.
+
+The name-only control retained Picador's auxiliary keys. A separate slot-order control exchanged the physical donor and candidate records and corrected the two logical references. Both runs still returned donor kind 1, candidate kind -1 and spawn code 2 with no entity. Reordering those records did not resolve registration.
