@@ -13,7 +13,7 @@ def pack(entries):
     start = (112 + count * 2 + 7) & ~7
     end = (start + count * 24 + 15) & ~15
     data = bytearray(end)
-    struct.pack_into("<4s4xI", data, 0, b"9FPR", end)
+    struct.pack_into("<4sII", data, 0, b"9FPR", end, end)
     struct.pack_into("<HHI4xB", data, 32, 2, 0, count, 1)
     struct.pack_into("<QIIH", data, 64, 0x73BCB72DCE74F11F, count, 0, 8)
     struct.pack_into("<QIIH", data, 88, 0x4EAA16DD829995BC, count, count * 8, 16)
@@ -26,6 +26,50 @@ def pack(entries):
                          (len(payload)+15)//16, len(data)//16, len(payload) | (255 << 48))
         data.extend(payload)
         data.extend(bytes(-len(data) % 16))
+    return data
+
+
+def typed_pack(entries, layout):
+    """Plugin transport with file and resource descriptors. Never mount as RPF_FILE."""
+    count = len(entries)
+    if not 1 <= count <= 255 or entries.keys() != layout.keys():
+        raise ValueError("Invalid resource set")
+    resources = sum(bool(flags) for _, flags in layout.values())
+    files = count-resources
+    start = (136+3*count+7)&~7
+    file_base = count*8
+    resource_base = file_base+files*24
+    end = (start+resource_base+20*resources+15)&~15
+    data = bytearray(end)
+    struct.pack_into("<4sII",data,0,b"9FPR",end,end)
+    struct.pack_into("<HHI4xB",data,32,3,0,count,1)
+    struct.pack_into("<QIIH",data,64,0x73BCB72DCE74F11F,count,0,8)
+    struct.pack_into("<QIIH",data,88,0x33F70DFAF2C50989,files,file_base,24)
+    struct.pack_into("<QIIH",data,112,0xBA180AFB232D1B4B,resources,resource_base,20)
+    fi = ri = 0
+    for i,(key,payload) in enumerate(sorted(entries.items())):
+        kind,flags = layout[key]
+        if not payload or kind not in (3,11):
+            raise ValueError("Unsupported payload")
+        struct.pack_into("<Q",data,start+i*8,key)
+        if flags:
+            length = (flags & 0x7ffffff0) + ((flags>>32)&0xfffffff0)
+            if length != len(payload) or not flags & 0x7ffffff0:
+                raise ValueError("Resource page sizes disagree")
+            struct.pack_into("<BBB",data,136+i*3,i,255,ri)
+            struct.pack_into("<QIIB",data,start+resource_base+ri*20,
+                             flags,1+length//16,len(data)//16,kind)
+            ri += 1
+            data.extend(bytes(16))
+        else:
+            if kind != 11:
+                raise ValueError("Missing fragment page layout")
+            struct.pack_into("<BBB",data,136+i*3,i,fi,255)
+            struct.pack_into("<QQQ",data,start+file_base+fi*24,
+                             (kind<<40)|(len(data)//16),(len(payload)+15)//16,len(payload))
+            fi += 1
+        data.extend(payload)
+        data.extend(bytes(-len(data)%16))
     return data
 
 

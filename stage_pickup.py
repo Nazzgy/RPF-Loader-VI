@@ -3,7 +3,7 @@ import argparse
 from pathlib import Path
 import struct
 import sys
-from sample import pack
+from sample import typed_pack
 from vehicle_catalog import definition, manifest
 
 
@@ -39,13 +39,30 @@ def main():
         records[archive.name64(dep["planned"])] = old.replace(source, struct.pack("<Q", archive.name64(name)))
     catalog = {archive.name64("btvi_pic_info"): definition(lib,donor,name),
                archive.name64("vehiclecontent"): manifest(lib,"btvi_pic_info")}
+    layout = {}
+    def inherit(source, original, renamed, kind):
+        record = lib.match(lib.entries(source), original, kind)
+        layout[archive.name64(renamed)] = (archive.TYPES.index(kind), record.resource_flags or 0)
+    for suffix in stock_clone.SUFFIXES:
+        inherit(location, donor+suffix, name+suffix, "zft")
+    inherit(location, registry, registry, "zmt")
+    for dep in stock_clone.dependencies(lib, donor, name):
+        inherit(profiles.ARCHIVE, dep["source"], dep["planned"], "zmt")
+    inherit(profiles.ARCHIVE, donor+"/vehicleinfo", "btvi_pic_info", "zmt")
+    inherit(profiles.ARCHIVE, "vehiclecontent", "vehiclecontent", "zmt")
+    if len(layout) != len(bodies)+len(records)+len(catalog):
+        raise ValueError("Duplicate key in staged packs")
     out.mkdir(parents=True)
     for filename, entries in (("btvipic.rpf", bodies), ("btvipic_data.rpf", records),
                               ("btvipic_catalog.rpf", catalog)):
         path = out / filename
         with path.open("xb") as f:
-            f.write(pack(entries))
-        decoded = {e.key: archive.payload(root, path, 0, e) for e in archive.directory(root, path)}
+            f.write(typed_pack(entries, {k:layout[k] for k in entries}))
+        rows = archive.directory(root,path)
+        for row in rows:
+            if (archive.TYPES.index(row.kind),row.resource_flags or 0) != layout[row.key]:
+                raise ValueError("Readback changed a resource descriptor")
+        decoded = {e.key: archive.payload(root, path, 0, e) for e in rows}
         if decoded != entries:
             raise ValueError("Package readback failed")
     print(report)

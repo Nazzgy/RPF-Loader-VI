@@ -28,14 +28,58 @@ template<class T> static T get(const Bytes& data, size_t at) {
     return v;
 }
 
+static Index typed(const Bytes& d, size_t count) {
+    size_t files=get<uint32_t>(d,96), resources=get<uint32_t>(d,120);
+    require(files+resources==count);
+    size_t base=(136+3*count+7)&~size_t(7);
+    size_t rbase=count*8+files*24;
+    size_t end=(base+rbase+resources*20+15)&~size_t(15);
+    require(end<=d.size() && get<uint32_t>(d,4)==end && get<uint32_t>(d,8)==end);
+    require(get<uint64_t>(d,64)==0x73BCB72DCE74F11FULL && get<uint32_t>(d,72)==count &&
+            !get<uint32_t>(d,76) && get<uint16_t>(d,80)==8 &&
+            get<uint64_t>(d,88)==0x33F70DFAF2C50989ULL && get<uint32_t>(d,100)==8*count &&
+            get<uint16_t>(d,104)==24 && get<uint64_t>(d,112)==0xBA180AFB232D1B4BULL &&
+            get<uint32_t>(d,124)==rbase && get<uint16_t>(d,128)==20);
+    Index out;
+    size_t fi=0,ri=0;
+    for(size_t i=0;i<count;++i) {
+        size_t row=136+3*i;
+        require(d[row]==i);
+        size_t length, prefix=0;
+        if(d[row+1]==255) {
+            require(ri<resources && d[row+2]==ri);
+            size_t p=base+rbase+20*ri++;
+            length=size_t(get<uint32_t>(d,p)&0x7ffffff0)+(get<uint32_t>(d,p+4)&0xfffffff0);
+            require((get<uint32_t>(d,p)&0x7ffffff0) && (d[p+16]==3 || d[p+16]==11) &&
+                    !d[p+17] && get<uint32_t>(d,p+8)==1+length/16 && get<uint32_t>(d,p+12)==end/16);
+            prefix=16;
+        } else {
+            require(fi<files && d[row+1]==fi && d[row+2]==255);
+            size_t p=base+count*8+24*fi++;
+            length=get<uint64_t>(d,p+16);
+            require(get<uint64_t>(d,p)==((11ULL<<40)|(end/16)) && length<=d.size() &&
+                    get<uint64_t>(d,p+8)==(length+15)/16);
+        }
+        require(length && end+prefix+length<=d.size());
+        auto first=d.begin()+end+prefix;
+        require(out.emplace(get<uint64_t>(d,base+i*8),Bytes(first,first+length)).second);
+        end=(end+prefix+length+15)&~size_t(15);
+    }
+    require(end==d.size());
+    return out;
+}
+
 static Index parse(const Bytes& data) {
     require(data.size() >= 112 && !memcmp(data.data(),"9FPR",4));
     size_t count = get<uint32_t>(data,36);
-    require(count && count <= 255 && get<uint32_t>(data,32)==2 && data[44]==1);
+    require(count && count <= 255 && data[44]==1);
     require(!get<uint16_t>(data,26) && !get<uint32_t>(data,28) && !data[46]);
+    if(get<uint32_t>(data,32)==3) return typed(data,count);
+    require(get<uint32_t>(data,32)==2);
     size_t start = (112+2*count+7)&~size_t(7);
     size_t end = (start+24*count+15)&~size_t(15);
     require(get<uint32_t>(data,8)==end && end<=data.size());
+    require(!get<uint32_t>(data,4) || get<uint32_t>(data,4)==end);
     require(get<uint64_t>(data,64)==0x73BCB72DCE74F11FULL &&
             get<uint64_t>(data,88)==0x4EAA16DD829995BCULL);
     require(get<uint32_t>(data,72)==count && get<uint32_t>(data,96)==count &&
