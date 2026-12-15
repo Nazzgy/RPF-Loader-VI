@@ -1,0 +1,140 @@
+// Read-only plugin-local archive registry. Does not change the game's device table.
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <cstdint>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <vector>
+#include <mutex>
+#include <stdexcept>
+
+namespace fs = std::filesystem;
+using Bytes = std::vector<unsigned char>;
+using Index = std::map<uint64_t, Bytes>;
+static Index registry;
+static std::mutex guard;
+
+static void require(bool ok) {
+    if (!ok) throw std::runtime_error("unsupported or invalid plain archive");
+}
+
+template<class T> static T get(const Bytes& data, size_t at) {
+    require(at <= data.size() && sizeof(T) <= data.size()-at);
+    T v;
+    memcpy(&v, data.data()+at, sizeof v);
+    return v;
+}
+
+static Index parse(const Bytes& data) {
+    require(data.size() >= 112 && !memcmp(data.data(),"9FPR",4));
+    size_t count = get<uint32_t>(data,36);
+    require(count && count <= 255 && get<uint32_t>(data,32)==2 && data[44]==1);
+    require(!get<uint16_t>(data,26) && !get<uint32_t>(data,28) && !data[46]);
+    size_t start = (112+2*count+7)&~size_t(7);
+    size_t end = (start+24*count+15)&~size_t(15);
+    require(get<uint32_t>(data,8)==end && end<=data.size());
+    require(get<uint64_t>(data,64)==0x73BCB72DCE74F11FULL &&
+            get<uint64_t>(data,88)==0x4EAA16DD829995BCULL);
+    require(get<uint32_t>(data,72)==count && get<uint32_t>(data,96)==count &&
+            !get<uint32_t>(data,76) && get<uint32_t>(data,100)==8*count &&
+            get<uint16_t>(data,80)==8 && get<uint16_t>(data,104)==16);
+    Index out;
+    for(size_t i=0;i<count;i++) {
+        require(data[112+2*i]==i && data[113+2*i]==i);
+        auto key=get<uint64_t>(data,start+8*i);
+        size_t pos=start+8*count+16*i;
+        uint64_t stored=16ULL*get<uint32_t>(data,pos);
+        uint64_t off=16ULL*get<uint32_t>(data,pos+4);
+        auto raw=get<uint64_t>(data,pos+8);
+        size_t length=raw&0xffffffffffffULL;
+        require((raw>>48)==255 && length && stored==((length+15)&~size_t(15)));
+        require(off==end && off+stored<=data.size());
+        require(out.emplace(key,Bytes(data.begin()+off,data.begin()+off+length)).second);
+        end+=stored;
+    }
+    require(end==data.size());
+    return out;
+}
+
+static void load(const fs::path& dir, std::ostream& log) {
+    size_t remaining=64*1024*1024;
+    for(const auto& item:fs::directory_iterator(dir)) {
+        auto path=item.path();
+        if(path.extension()!=L".rpf" || !item.is_regular_file() || item.is_symlink()) continue;
+        try {
+            auto size=item.file_size();
+            require(size<=remaining);
+            Bytes data(size);
+            std::ifstream input(path,std::ios::binary);
+            require(bool(input.read(reinterpret_cast<char*>(data.data()),size)));
+            auto entries=parse(data);
+            std::lock_guard<std::mutex> lock(guard);
+            for(auto& row:entries) require(!registry.count(row.first));
+            log<<"loaded "<<path.filename()<<" entries="<<entries.size()<<"\n";
+            registry.merge(entries);
+            remaining-=size;
+        } catch(const std::exception& e) {
+            log<<"rejected "<<path.filename()<<" "<<e.what()<<"\n";
+        }
+    }
+}
+
+// Copies the entry into caller memory. Returns required bytes, or zero when absent.
+extern "C" __declspec(dllexport) size_t RpfVIRead(uint64_t key, void* dst, size_t capacity) {
+    std::lock_guard<std::mutex> lock(guard);
+    auto it=registry.find(key);
+    if(it==registry.end()) return 0;
+    auto& value=it->second;
+    if(dst && capacity>=value.size()) memcpy(dst,value.data(),value.size());
+    return value.size();
+}
+
+static bool marker() {
+    char buf[32]{};
+    return RpfVIRead(0x94AB24C8A76D7E6EULL,buf,sizeof buf)==14 &&
+           !memcmp(buf,"RPF Loader VI\n",14);
+}
+
+#ifdef SELFTEST
+#include <iostream>
+int wmain(int argc, wchar_t** argv) {
+    if(argc!=2) return 2;
+    load(argv[1],std::cout);
+    return marker()?0:1;
+}
+#else
+static HMODULE module;
+static void (*waitFrame)(DWORD);
+static void run() {
+    try {
+        wchar_t path[32768];
+        DWORD n=GetModuleFileNameW(module,path,32768);
+        require(n && n<32768);
+        auto dir=fs::path(path).parent_path()/L"RpfLoaderVI";
+        std::ofstream log(dir/L"loader.log",std::ios::app);
+        log<<"plugin start pid="<<GetCurrentProcessId()<<"\n";
+        load(dir,log);
+        log<<"sample_read="<<marker()<<" scope=plugin\n";
+    } catch(...) { OutputDebugStringW(L"RpfLoaderVI: package scan failed"); }
+    for(;;) waitFrame(1000);
+}
+BOOL WINAPI DllMain(HINSTANCE self,DWORD reason,LPVOID reserved) {
+    if(reason!=DLL_PROCESS_ATTACH && reason!=DLL_PROCESS_DETACH) return TRUE;
+    auto api=GetModuleHandleW(L"ViceHook.dll");
+    if(!api) return reason!=DLL_PROCESS_ATTACH;
+    if(reason==DLL_PROCESS_ATTACH) {
+        module=self;
+        auto reg=reinterpret_cast<void (*)(HMODULE,void (*)())>(GetProcAddress(api,"scriptRegister"));
+        waitFrame=reinterpret_cast<void (*)(DWORD)>(GetProcAddress(api,"scriptWait"));
+        if(!reg || !waitFrame) return FALSE;
+        reg(self,run);
+    } else if(!reserved) {
+        auto unreg=reinterpret_cast<void (*)(HMODULE)>(GetProcAddress(api,"scriptUnregister"));
+        if(unreg) unreg(self);
+    }
+    return TRUE;
+}
+#endif

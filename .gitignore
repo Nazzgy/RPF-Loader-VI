@@ -1,0 +1,8 @@
+build/
+*.rpf
+*.asi
+*.obj
+*.lib
+*.exp
+*.log
+__pycache__/

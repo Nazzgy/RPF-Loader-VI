@@ -1,0 +1,37 @@
+# RPF Loader VI
+
+An experimental read-only ASI plugin for ViceHook. It scans the adjacent `RpfLoaderVI` directory on its first script callback and exposes entries to cooperating plugins through `RpfVIRead`.
+
+**Scope**. This is a plugin-local registry. The engine does not receive a new device, streaming resource or vehicle registration. Kerosene can run alongside the plugin. A successful marker read does not add a vehicle to its spawner.
+
+## Build and test
+
+Use an x64 Visual Studio developer command prompt with C++17 and Python 3.
+
+```bat
+build.cmd
+python -m unittest -v
+python sample.py build\sample.rpf
+build\check.exe build
+```
+
+The sample generator creates a new file exclusively. Use an empty output path. Keep game archives, saves and runtime binaries out of Git.
+
+## Install
+
+1. Close the game. Place `build/RpfLoaderVI.asi` beside `ViceHook.dll` in the launcher's mods folder.
+2. Create `mods/RpfLoaderVI/` and put the generated `sample.rpf` inside.
+3. Start the game. Check ViceHook.log for plugin discovery, then wait for the first script tick. Look for `sample_read=1 scope=plugin` in `mods/RpfLoaderVI/loader.log`.
+4. Close the game before changing packages or removing the ASI and its folder.
+
+## Supported packages
+
+Only the plain two-column layout written by sample.py is supported. It uses 1–255 unique 64-bit keys, one-byte row indices, uncompressed untyped payloads and 16-byte alignment. The plugin accepts up to 64 MiB total per scan. Use distinct keys across packages. If a collision occurs the later package is rejected as a unit. Directory order is unspecified. Encrypted, compressed and resource-backed stock archives are outside this subset.
+
+## Consumer API
+
+```cpp
+extern "C" size_t RpfVIRead(uint64_t key, void* dst, size_t capacity);
+```
+
+Resolve the export from the loaded ASI. A null destination queries size. Zero means absent. The function copies only when the buffer is large enough and always returns the required byte count for a known key. The sample key is `0x94AB24C8A76D7E6E` for `btvi/probe.txt`. Its payload is 14 bytes including the final LF.
