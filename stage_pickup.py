@@ -4,6 +4,7 @@ from pathlib import Path
 import struct
 import sys
 from sample import pack
+from vehicle_catalog import definition, manifest
 
 
 def main():
@@ -36,8 +37,11 @@ def main():
         if old.count(source) != 1:
             raise ValueError("Expected one model reference")
         records[archive.name64(dep["planned"])] = old.replace(source, struct.pack("<Q", archive.name64(name)))
+    catalog = {archive.name64("btvi_pic_info"): definition(lib,donor,name),
+               archive.name64("vehiclecontent"): manifest(lib,"btvi_pic_info")}
     out.mkdir(parents=True)
-    for filename, entries in (("btvipic.rpf", bodies), ("btvipic_data.rpf", records)):
+    for filename, entries in (("btvipic.rpf", bodies), ("btvipic_data.rpf", records),
+                              ("btvipic_catalog.rpf", catalog)):
         path = out / filename
         with path.open("xb") as f:
             f.write(pack(entries))

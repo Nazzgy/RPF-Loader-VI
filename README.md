@@ -41,9 +41,15 @@ The sample generator creates a new file exclusively. Use an empty output path. K
 
 Only the plain two-column layout written by sample.py is supported. It uses 1–255 unique 64-bit keys, one-byte row indices, uncompressed untyped payloads and 16-byte alignment. The plugin accepts up to 64 MiB total per scan. Use distinct keys across packages. If a collision occurs the later package is rejected as a unit. Directory order is unspecified. Encrypted, compressed and resource-backed stock archives are outside this subset.
 
-## Consumer API
+## Vehicle registration research
 
-For local research, `stage_pickup.py` takes a Blender Tools VI checkout with `Registry.with_vehicle`, a game root and a new private output directory. Its two test packs contain game data. Keep them private. They exercise plugin-local model and metadata reads only. The optional `BTVI_TRIAL=1` diagnostic compares the donor and candidate against the engine catalog twice on the script fiber. A value of -1 indicates an unavailable query. No automatic spawning is included in this plugin.
+For local research, `stage_pickup.py` takes a Blender Tools VI checkout with `Registry.with_vehicle`, a game root and a new private output directory. Its three test packs contain game data. Keep them private. They exercise plugin-local reads of bodies, the class registry, companion metadata and a candidate merged file list. The optional `BTVI_TRIAL=1` diagnostic compares the donor and candidate against the engine catalog twice on the script fiber. A value of -1 indicates an unavailable query. No automatic spawning is included in this plugin.
+
+**Keep the plain plugin packages inside the plugin directory.** A direct engine test of a synthetic package terminated the game during startup. The engine's RPF_FILE mechanism and this plugin's two-column test reader have different requirements.
+
+`loose_probe.py` is a developer experiment outside the install ZIP. It stages a temporary story manifest pointing to a copy of the stock VFX change set. Never stage over existing files. Clean with the same options after the test. The script compares the files with its expected output before removing them. The catalog trial has not registered a vehicle.
+
+## Consumer API
 
 ```cpp
 extern "C" size_t RpfVIRead(uint64_t key, void* dst, size_t capacity);
