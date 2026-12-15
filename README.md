@@ -2,7 +2,18 @@
 
 An experimental read-only ASI plugin for ViceHook. It scans the adjacent `RpfLoaderVI` directory on its first script callback and exposes entries to cooperating plugins through `RpfVIRead`.
 
-**Scope**. This is a plugin-local registry. The engine does not receive a new device, streaming resource or vehicle registration. Kerosene can run alongside the plugin. A successful marker read does not add a vehicle to its spawner.
+**Current scope**. This is a plugin-local registry. The engine does not receive a new device, streaming resource or vehicle registration. Kerosene can run alongside the plugin. A successful marker read does not add a vehicle to its spawner.
+
+## What works today
+
+| Check | Result |
+| --- | --- |
+| Load beside Kerosene in a local story-mode session | Both ASI modules loaded |
+| Read the synthetic pack during a game script callback | One entry loaded, `sample_read=1` |
+| Read the same payload with [Blender Tools VI](https://github.com/Nazzgy/Blender-Tools-VI) | Key and payload matched |
+| Mount a new archive in the engine or spawn an additional vehicle | Unverified |
+
+This independent experiment targets future GTA VI PC modding. Compatibility with the upcoming PC release is unknown. The repository includes a synthetic example and no game assets. Use only trusted packages.
 
 ## Build and test
 
