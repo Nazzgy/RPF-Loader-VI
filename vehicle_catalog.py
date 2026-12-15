@@ -95,3 +95,90 @@ def manifest(lib, entry):
     if result.merged_files() != before+[entry]:
         raise ValueError("Manifest readback failed")
     return result.data
+
+
+def catalog_names(db):
+    from tools.pack_audit import string_at
+    result = []
+    for block,offset in ((db.root,64),(2,32)):
+        pos = db.blocks[block][1]+offset
+        n,cap,ref = struct.unpack_from("<IIQ",db.data,pos)
+        if not 0 < n == cap <= 4096:
+            raise ValueError("Unexpected vehicle name array")
+        base = db.resolve(ref,n*16)
+        result.append([string_at(db,base+16*i) for i in range(n)])
+    if result[0] != [s.lower() for s in result[1]] or result[0] != sorted(set(result[0])):
+        raise ValueError("Catalog order mismatch")
+    return result
+
+
+def expanded_catalog(lib):
+    from bisect import bisect_left
+    from blender_tools_vi import profiles, stock_clone
+    from tools.mount_trial import rebuild
+    from tools.vehicle_reference import priority_list
+    db = stock_clone.Registry(manifest(lib,"btvi_pic_info"))
+    if db.root != 5 or [k for k,_,_ in db.blocks.values()] != [
+            0xbd74776b,0x8d0b1c3c,0x44,0x10,0x3021e8c0,0x4a]:
+        raise ValueError("Unsupported vehiclecontent schema")
+    names,light_names = catalog_names(db)
+    stock_clone.validate_name("btvipic",names)
+    priorities = list(priority_list(db.data))
+    if set(priorities) != {profiles.joaat(n) for n in names}:
+        raise ValueError("Priority table does not match vehicle names")
+    blocks = {i:bytearray(db.data[p:p+n]) for i,(_,p,n) in db.blocks.items()}
+    if db.u(db.blocks[1][1]) != profiles.joaat("priority_1") or len(blocks[6])!=4*len(priorities):
+        raise ValueError("Unexpected priority block")
+    priorities.insert(priorities.index(profiles.joaat("picador"))+1,profiles.joaat("btvipic"))
+    blocks[6] = bytearray(struct.pack(f"<{len(priorities)}I",*priorities))
+    struct.pack_into("<II",blocks[1],8,len(priorities),len(priorities))
+
+    # These five arrays are consecutive slices of one region. Rebase all of them.
+    strings = bytearray()
+    cursor = 0
+    for owner,field in ((5,48),(5,64),(2,32),(5,112),(5,128)):
+        n,cap,ref = struct.unpack_from("<IIQ",blocks[owner],field)
+        if n!=cap or ref != (3 | cursor<<20):
+            raise ValueError("Noncontiguous vehiclecontent string table")
+        rows = blocks[3][cursor:cursor+n*16]
+        cursor += n*16
+        if (owner,field) in ((5,64),(2,32),(5,128)):
+            text = "btvipic/lights" if field==128 else "btvipic"
+            at = (n-1 if field==128 else bisect_left(names,text))*16
+            rows[at:at] = text.encode("ascii").ljust(15,b"\0")+bytes([128+len(text)])
+            n += 1
+        struct.pack_into("<IIQ",blocks[owner],field,n,n,3 | len(strings)<<20)
+        strings.extend(rows)
+    if cursor != len(blocks[3]):
+        raise ValueError("Unaccounted strings in vehiclecontent")
+    blocks[3] = strings
+    result = rebuild(db,blocks)
+    if catalog_names(result) != [sorted(old+["btvipic"],key=str.lower) for old in (names,light_names)]:
+        raise ValueError("Unexpected vehicle name changes")
+    if list(priority_list(result.data))!=priorities or result.merged_files()!=[
+            "common_vehicle","lights_and_vehicleinfo","btvipic/lights","btvi_pic_info"]:
+        raise ValueError("Invalid vehiclecontent readback")
+    return result.data
+
+
+def candidate_files(lib):
+    """Local catalog experiment. The engine does not consume this registry automatically."""
+    from blender_tools_vi import metadata, vehicle, profiles
+    data = bytearray(definition(lib,"picador","btvipic"))
+    info = metadata.PSO(data,len(data))
+    source = vehicle.load(lib,"picador/lights")
+    lights = bytearray(source.data)
+    reserved = item_names(vehicle.load(lib,"lights_and_vehicleinfo")) | item_names(info)
+    (pos,fields), = info.rows(0xDA592D57)
+    for kind,field in ((0xA0D901C0,0xA7EF3D20),(0x5377F75A,0xCD638AC6)):
+        (row,columns), = source.rows(kind)
+        offset = row+columns[0xE6E17F14]
+        old = source.val(offset)
+        new = profiles.joaat(f"btvipic/lights/{old:08x}")
+        if not new or new in reserved or info.val(pos+fields[field])!=old:
+            raise ValueError("Unexpected light reference")
+        reserved.add(new)
+        struct.pack_into("<I",lights,offset,new)
+        struct.pack_into("<I",data,pos+fields[field],new)
+    return {"vehiclecontent":expanded_catalog(lib),"btvi_pic_info":bytes(data),
+            "btvipic/vehicleinfo":bytes(data),"btvipic/lights":bytes(lights)}

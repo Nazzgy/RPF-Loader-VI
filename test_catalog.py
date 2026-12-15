@@ -39,6 +39,46 @@ class PhaseTraceTest(unittest.TestCase):
 
 @unittest.skipUnless(os.getenv("BTVI_TEST_GAME") and os.getenv("BTVI_TOOLS"), "Set local game and tools roots")
 class CatalogTest(unittest.TestCase):
+    def test_complete_candidate(self):
+        sys.path.insert(0, os.environ["BTVI_TOOLS"])
+        from blender_tools_vi import profiles, stock_clone, archive, metadata
+        from vehicle_catalog import candidate_files, catalog_names, item_names
+        from tools.vehicle_reference import priority_list
+        lib = archive.library(Path(os.environ["BTVI_TEST_GAME"]))
+        original = lib.read(profiles.ARCHIVE,"vehiclecontent","zmt")[0]
+        files = candidate_files(lib)
+        candidate = files["vehiclecontent"]
+        keys = {e.key for e in lib.entries(profiles.ARCHIVE) if e.kind=="zmt" and e.virtual}
+        keys.update(archive.name64(name) for name in files if name!="vehiclecontent")
+        self.assertEqual(archive.metadata_names(candidate,keys),set(lib.vehicles())|{"btvipic"})
+        from tools.vehicle_reference import recipe_links
+        from blender_tools_vi import vehicle
+        common = vehicle.load(lib,"common_vehicle")
+        shared = {common.val(pos+8) for pos,_ in common.rows(0x0CAEF606)}
+        donor = recipe_links(lib,"picador",shared)
+        with patch.object(lib,"read",return_value=(files["btvipic/vehicleinfo"],len(files["btvipic/vehicleinfo"]))):
+            copy = recipe_links(lib,"btvipic",shared)
+        self.assertEqual(len(copy),21)
+        for a,b in zip(donor,copy):
+            self.assertNotEqual(a.pop("id"),b.pop("id"))
+            self.assertEqual(a,b)
+        before = catalog_names(stock_clone.Registry(original))
+        after = catalog_names(stock_clone.Registry(candidate))
+        for old,new in zip(before,after):
+            self.assertEqual(len(new),328)
+            self.assertEqual([x for x in new if x!="btvipic"],old)
+            self.assertEqual(new,sorted(new,key=str.lower))
+        key=profiles.joaat("btvipic")
+        self.assertEqual(priority_list(candidate).count(key),1)
+        self.assertEqual(tuple(k for k in priority_list(candidate) if k!=key),priority_list(original))
+        self.assertEqual(stock_clone.Registry(candidate).merged_files()[-2:],["btvipic/lights","btvi_pic_info"])
+        self.assertEqual(files["btvipic/vehicleinfo"],files["btvi_pic_info"])
+        info=metadata.PSO(files["btvi_pic_info"],len(files["btvi_pic_info"]))
+        lights=metadata.PSO(files["btvipic/lights"],len(files["btvipic/lights"]))
+        pos,fields=next(info.rows(0xDA592D57))
+        self.assertEqual({info.val(pos+fields[k]) for k in (0xA7EF3D20,0xCD638AC6)},item_names(lights))
+        self.assertEqual(lib.read(profiles.ARCHIVE,"vehiclecontent","zmt")[0],original)
+
     def test_phase_trial(self):
         sys.path.insert(0, os.environ["BTVI_TOOLS"])
         from blender_tools_vi import archive

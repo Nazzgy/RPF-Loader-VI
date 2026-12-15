@@ -103,6 +103,14 @@ The plugin stores three private lists under the renamed stem plus `/texture_refs
 
 1. Build with `build.cmd` and run `python -m unittest -v`. Set `BTVI_TOOLS` and `BTVI_TEST_GAME` for local integration checks. Keep fixtures and game data private.
 2. Run `python compare_headers.py TOOLS GAME PACKAGE` on an isolated local data set. Record any counts that changed before updating the expected values.
-3. Stage into a new directory with `python stage_pickup.py TOOLS GAME OUTPUT`. Read all nine entries and the three texture lists back. Check keys, data types, resource flags and payload bytes. Run `build\check.exe OUTPUT pickup` to verify lookup in the C++ reader.
+3. Stage into a new directory with `python stage_pickup.py TOOLS GAME OUTPUT`. Read all eleven body and metadata entries and the three texture lists back. Check keys, data types, resource flags and payload bytes. Run `build\check.exe OUTPUT pickup` to verify lookup in the C++ reader.
 4. Keep archive requests, plugin reads, engine catalog checks and spawn results separate. A path request does not prove a successful mount. A plugin read does not prove vehicle registration.
 5. For a runtime vehicle test, require the stock donor to remain valid. Record the candidate's catalog, validity and vehicle checks, then verify the spawned entity has the candidate key. A menu alias for the original vehicle does not pass.
+
+## 6. Vehicle catalog regression
+
+The measured vehiclecontent PSIN has two ordered name arrays. The root at +64 lists 327 lowercase names. The lights record at +32 has the same order after case folding, with 15 differences in spelling case. The separate Priority_1 array has 329 values including two repetitions. Its order differs from both string lists.
+
+The candidate inserts the new stem into both string arrays and inserts its JOAAT after the donor in Priority_1. This placement is an experiment. Keep the two original merged entries first and preserve every stock name and priority occurrence. The five string arrays share one region, so growing a list also moves the following slices.
+
+The older candidate only extended the merged list. Test discovery independently with the metadata reader and the union of stock and supplemental resource keys. Expect 328 names and 330 priority occurrences. The Picador copy has an individual vehicleinfo resource, a merged-list entry and its own lights resource. Verify that both light IDs resolve. Compare the counts of local, shared and unresolved references in all 21 recipes. These checks do not prove the engine reads this plugin registry.

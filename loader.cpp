@@ -169,7 +169,8 @@ static bool marker() {
 }
 
 static bool pickupReady() {
-    const uint32_t names[]={0x0b767c99,0xec523180,0x484d7133,0xd4a24177,0x86623016,0x7fedcfd2};
+    const uint32_t names[]={0x0b767c99,0xec523180,0x484d7133,0xd4a24177,0x86623016,0x7fedcfd2,
+                            0xb66b35e7,0x4aa733eb};
     for(auto hash:names) if(!RpfVIReadMetadata(hash,nullptr,0)) return false;
     return RpfVIRead(0xb79f402a7e76753cULL,nullptr,0)==22*8 &&
            RpfVIRead(0x38a3a8205118ee9eULL,nullptr,0)==52*8 &&

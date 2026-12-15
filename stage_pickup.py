@@ -5,7 +5,7 @@ import struct
 import sys
 from sample import pack, typed_pack
 from archive_links import Directory, resolved_keys
-from vehicle_catalog import definition, manifest
+from vehicle_catalog import candidate_files
 
 
 def main():
@@ -38,8 +38,7 @@ def main():
         if old.count(source) != 1:
             raise ValueError("Expected one model reference")
         records[archive.name64(dep["planned"])] = old.replace(source, struct.pack("<Q", archive.name64(name)))
-    catalog = {archive.name64("btvi_pic_info"): definition(lib,donor,name),
-               archive.name64("vehiclecontent"): manifest(lib,"btvi_pic_info")}
+    catalog = {archive.name64(key):data for key,data in candidate_files(lib).items()}
     layout = {}
     hashes = {}
     directories = {source:Directory(lib,source) for source in (location,profiles.ARCHIVE)}
@@ -63,6 +62,8 @@ def main():
     for dep in stock_clone.dependencies(lib, donor, name):
         inherit(profiles.ARCHIVE, dep["source"], dep["planned"], "zmt")
     inherit(profiles.ARCHIVE, donor+"/vehicleinfo", "btvi_pic_info", "zmt")
+    inherit(profiles.ARCHIVE, donor+"/vehicleinfo", name+"/vehicleinfo", "zmt")
+    inherit(profiles.ARCHIVE, donor+"/lights", name+"/lights", "zmt")
     inherit(profiles.ARCHIVE, "vehiclecontent", "vehiclecontent", "zmt")
     if len(layout) != len(bodies)+len(records)+len(catalog):
         raise ValueError("Duplicate key in staged packs")
