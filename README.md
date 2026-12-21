@@ -1,10 +1,17 @@
 # RPF Loader VI
 
-[Download the Windows x64 preview](https://github.com/Nazzgy/RPF-Loader-VI/releases/tag/v0.1.0-alpha.1) · [Installation](INSTALL.md) · [Český návod](INSTALL.md#instalace)
+[Download the Windows x64 preview](https://github.com/Nazzgy/RPF-Loader-VI/releases/tag/v0.1.0-alpha.2) · [Installation](INSTALL.md) · [Český návod](INSTALL.md#instalace)
 
-An experimental read-only ASI plugin for ViceHook. It scans the adjacent `RpfLoaderVI` directory on its first script callback and exposes entries to cooperating plugins through `RpfVIRead`.
+RPF Loader VI is an experimental read-only ASI plugin for ViceHook. On its first script callback it scans the adjacent `RpfLoaderVI` directory. Other plugins can then read entries by 64-bit key with `RpfVIRead` or look up metadata by 32-bit JOAAT hash with `RpfVIReadMetadata`.
 
-**Development milestone.** Kerosene created an additional Picador named `btvipic` and GET_ENTITY_MODEL returned its distinct key `057143E075F87F7A`. This was an offline test using the optional VISE runtime and Gimzzy file overlay. The published preview remains a plugin-local reader. Its sample alone cannot spawn a car.
+## Do I need this with VISE?
+
+- For file replacements, whole-archive redirects or loose assets in `mods/stream/`, use [VISE VFS](https://github.com/letilav0/VISE/blob/v0.9.5/docs/vfs-modding-guide.md). Those features work without RPF Loader VI.
+- Install this ASI if a plugin uses the [consumer API](#consumer-api) below. For example, the [Kerosene test addon](tools/kerosene_trial.cpp) reads three body sizes through `RpfVIRead` before it attempts a spawn. VISE 0.9.5 does not provide these exports.
+
+The ZIP includes a synthetic package to verify the reader. Keep plugin packages in `RpfLoaderVI/`. Mounting them as game archives can crash the game.
+
+**Development milestone.** In a separate [offline trial](docs/Picador-trial.md) with VISE 0.6.0 and the Gimzzy file overlay, Kerosene created an additional Picador named `btvipic`. GET_ENTITY_MODEL returned its distinct key `057143E075F87F7A`. The ZIP alone cannot register or spawn vehicles.
 
 ## What works today
 
@@ -31,6 +38,10 @@ build\check.exe build
 
 The sample generator creates a new file exclusively. Use an empty output path. Keep game archives, saves and runtime binaries out of Git.
 
+### Verify a release
+
+Run `python package_release.py` after a clean x64 build. Verify the ZIP against the build inputs. Compare the ASI and sample byte for byte. When checking `INSTALL.md` against Git, compare UTF-8 text after normalizing CRLF to LF because Windows checkouts can change line endings. Preview the release notes for stray escape sequences and verify the downloaded ZIP against the published SHA-256.
+
 ## Install
 
 1. Close the game. Place `build/RpfLoaderVI.asi` beside `ViceHook.dll` in the launcher's mods folder.
@@ -40,7 +51,15 @@ The sample generator creates a new file exclusively. Use an empty output path. K
 
 ## Supported packages
 
-The released preview supports the two-column sample layout. Development builds also accept a three-column body layout and a four-column ZMT layout with the donor's resource page flags. Both use 1–255 unique 64-bit keys, one-byte row indices, uncompressed payloads and 16-byte alignment. The plugin accepts up to 64 MiB total per scan. Use distinct keys across packages. If a collision occurs the later package is rejected as a unit. Directory order is unspecified. Stock archives require a separate reader.
+Alpha 2 reads three uncompressed [package layouts](docs/RPF9.md).
+
+| Columns | Contents | Lookup |
+| --- | --- | --- |
+| 2 | Plain entries, including the Alpha 1 sample | 64-bit key |
+| 3 | Typed files and resources with page flags for resource entries | 64-bit key |
+| 4 | ZMT entries with an extra name hash column | 64-bit key or 32-bit JOAAT hash |
+
+Each package holds 1–255 unique keys and uses one-byte row indices and 16-byte alignment. The plugin accepts up to 64 MiB total per scan. Keep keys and metadata hashes unique across packages. A collision rejects the entire incoming package. Directory order is unspecified. Stock archives require a separate reader.
 
 ### Header comparison
 
@@ -86,7 +105,7 @@ extern "C" size_t RpfVIRead(uint64_t key, void* dst, size_t capacity);
 extern "C" size_t RpfVIReadMetadata(uint32_t joaat, void* dst, size_t capacity);
 ```
 
-Resolve the exports from the loaded ASI. The development build adds RpfVIReadMetadata for 32-bit JOAAT lookups within plugin metadata. A null destination queries size. Zero means absent. The function copies only when the buffer is large enough and always returns the required byte count for a known key. The sample key is `0x94AB24C8A76D7E6E` for `btvi/probe.txt`. Its payload is 14 bytes including the final LF.
+Resolve both exports from the loaded ASI. A null destination queries size. Zero means absent. Both functions return the required byte count for a known entry and copy only when the buffer is large enough. The sample key is `0x94AB24C8A76D7E6E` for `btvi/probe.txt`. Its payload is 14 bytes including the final LF.
 
 ## Story phase test
 
